@@ -486,6 +486,7 @@ The top level holds only the shortcuts and the guides; the scripts are in `windo
 | `app\ui_text.py` | the interface texts in English, German and Russian, and how the language is chosen |
 | `app\translator.py` | local translation (Opus-MT in ONNX), also during the live mode |
 | `app\screenshots.py` | screenshots during the live mode and the transcript as Markdown with them |
+| `app\screen_video.py`, `macos/screen-recorder/` | macOS: the screen video during the live mode (a ScreenCaptureKit helper in Swift, built by setup and the release) and the sound added to it after Stop |
 | `app\translation_checker.py`, `app\translation_check_prompt.md` | the AI check of a translation; the instructions it gets |
 | `app\icons\` | `transcribe`, `live`, `setup` as `.ico` (Windows) and `.png` (Linux, window icon); `make_icons.py` draws them |
 | `app\requirements.txt` | pinned packages (`av` must stay below 15 for faster-whisper 1.2.1) |

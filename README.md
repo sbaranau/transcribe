@@ -31,6 +31,9 @@ remains available for developers. See the
   ends with what concerns you.
 - **Takes screenshots** with a button during a call (the slide or document being shown) and puts
   each one into the transcript at its moment: `meeting.md`, readable in any Markdown viewer.
+- **Records the screen as video** on macOS 15 and later: a button during the call starts and
+  stops it, the meeting's sound is added after Stop, and `meeting.mp4` runs on the same clock as
+  the transcript's timestamps.
 - **Translates** between English, German and Russian locally (Opus-MT), live in a second column
   or afterwards.
 - **Optional AI steps** with an AI you have installed and signed in to (Claude Code, ChatGPT
@@ -176,6 +179,7 @@ The results of a recording go into a folder next to it:
 | `<name>.checked.txt` | with names put in and speaker borders fixed by the AI |
 | `<name>.de.txt`, `<name>.de.checked.txt` | the translation, and its AI-corrected version |
 | `<name>.summary.md` | the summary: main ideas, decisions, tasks, every date mentioned, open questions |
+| `meeting.mp4`, `meeting-2.mp4`, ... | macOS: the screen video recorded during the call, with the meeting's sound; one file for each time the video was started |
 | `meeting.md`, `screenshots/` | with screenshots taken during the call: the transcript as Markdown with each screenshot at its moment; "Export to HTML" in the window makes `meeting.html` with the pictures inside, for any browser |
 
 From a terminal, `windows\transcribe.cmd` takes the same choices as options, for example:
