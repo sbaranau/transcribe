@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.39 — 2026-12-01
+
+- Screen video on macOS 15 and later: a "🎥 Record screen" button during the meeting starts a video
+  of the main screen and stops it again; the option in the advanced settings starts it with the
+  recording. After Stop the meeting's sound is added and the video is saved as `meeting.mp4`
+  (`meeting-2.mp4`, ... for each further start), on the same clock as the transcript's
+  timestamps. The transcription window is left out of the video; 5 frames a second keep the file
+  small. macOS asks once for the Screen Recording permission. If the video cannot be recorded,
+  the meeting goes on with sound and text.
+
 ## v1.38 — 2026-11-23
 
 - The "also my microphone" option has a shorter text that fits the window in every language.
