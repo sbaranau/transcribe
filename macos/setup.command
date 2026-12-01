@@ -43,6 +43,8 @@ uv pip install --python "$APP/venv/bin/python" --only-binary ':all:' -r "$APP/re
     echo "This Python build has no tkinter support, which the live window needs." >&2
     exit 1
 }
+# Screen video in the live mode (macOS 15+); without the Command Line Tools it is just not offered.
+"$APP/venv/bin/python" "$APP/screen_video.py" --build || true
 
 echo "[3/3] Speech models (about 1.7 GB)"
 "$APP/venv/bin/python" "$APP/download_models.py"

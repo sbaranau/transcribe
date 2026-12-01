@@ -23,7 +23,11 @@ rm -f "$RESOURCES/project-root" "$RESOURCES/project-root.txt"
 mkdir -p "$RESOURCES/app"
 rsync -a --delete \
     --exclude '__pycache__' --exclude '*.local.ini' --exclude 'models' \
-    --exclude 'python' --exclude 'venv' "$ROOT/app/" "$RESOURCES/app/"
+    --exclude 'python' --exclude 'venv' --exclude 'bin' "$ROOT/app/" "$RESOURCES/app/"
+# The screen video helper (app/screen_video.py), built fresh for the release.
+mkdir -p "$RESOURCES/app/bin"
+/usr/bin/swiftc -O -swift-version 5 -target arm64-apple-macos15.0 \
+    "$MACOS/screen-recorder/main.swift" -o "$RESOURCES/app/bin/screen-recorder"
 cp "$ROOT/VERSION" "$ROOT/LICENSE" "$RESOURCES/"
 
 command -v uv >/dev/null 2>&1 || {
@@ -49,6 +53,13 @@ ln -s "../../python/$PY_DISTRIBUTION/bin/python3.12" "$RESOURCES/venv/bin/python
 /usr/libexec/PlistBuddy -c "Delete :TranscribeProjectRoot" "$APP/Contents/Info.plist" 2>/dev/null || true
 
 SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:--}"
+# A program among the resources is not signed by --deep; it is signed first, on its own.
+HELPER="$RESOURCES/app/bin/screen-recorder"
+if [ "$SIGN_IDENTITY" = "-" ]; then
+    /usr/bin/codesign --force --sign - "$HELPER"
+else
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$HELPER"
+fi
 if [ "$SIGN_IDENTITY" = "-" ]; then
     /usr/bin/codesign --force --deep --sign - "$APP"
 else
