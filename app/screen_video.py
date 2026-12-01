@@ -4,6 +4,8 @@ meeting's sound added after Stop, on the same clock as the transcript.
 - The picture is recorded by a small helper program (macos/screen-recorder, ScreenCaptureKit,
   macOS 15 or later), built by setup.command or the release build into app/bin/screen-recorder.
   This window is left out of the video, so it shows the call, not the text.
+- The video can be started and stopped during the meeting; each piece is its own file:
+  meeting.mp4, meeting-2.mp4, ...
 - After Stop, add_sound() writes meeting.mp4: the recorded picture, unchanged, with meeting.wav as
   AAC. The video starts at the moment of the recording it was started at, so a [00:12:30] in the
   transcript is 12:30 in the video too.
@@ -26,7 +28,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(HERE, "bin", "screen-recorder")
 SOURCE = os.path.join(HERE, "..", "macos", "screen-recorder", "main.swift")
 VIDEO = "meeting.mp4"
-PICTURE = "meeting.screen.mp4"  # the picture alone while recording; removed once meeting.mp4 is written
 FPS = 5
 
 
@@ -61,14 +62,25 @@ def build(report: Callable[[str], object] = print) -> bool:
     return True
 
 
-class ScreenRecorder:
-    """Records the main screen into <folder>/meeting.screen.mp4 until stop(). on_started() runs
-    when the first frame is written, on_error(message) when the recording fails; both in a
-    background thread."""
+def video_name(number: int) -> str:
+    """meeting.mp4 for the first piece of video of a meeting, meeting-2.mp4 for the second, ..."""
+    return VIDEO if number == 1 else f"meeting-{number}.mp4"
 
-    def __init__(self, folder: str, on_started: Callable[[], object] | None = None,
+
+class ScreenRecorder:
+    """Records the main screen until stop(): piece `number` of the meeting's video, the picture
+    alone in <folder>/meeting.screen[-N].mp4. on_started() runs when the first frame is written,
+    on_error(message) when the recording fails; both in a background thread. `offset` is set by
+    the caller: the moment of the meeting's recording at which the first frame was written."""
+
+    def __init__(self, folder: str, number: int = 1, on_started: Callable[[], object] | None = None,
                  on_error: Callable[[str], object] | None = None, fps: int = FPS):
-        self.path: str = os.path.join(folder, PICTURE)
+        self.number: int = number
+        self.out: str = os.path.join(folder, video_name(number))
+        # The picture alone while recording (meeting.screen.mp4, meeting.screen-2.mp4, ...);
+        # removed once the video with the sound is written.
+        self.path: str = os.path.join(folder, "meeting.screen" + video_name(number)[len("meeting"):])
+        self.offset: float = 0.0
         self.on_started: Callable[[], object] = on_started or (lambda: None)
         self.on_error: Callable[[str], object] = on_error or (lambda message: None)
         self.fps: int = fps
@@ -76,6 +88,7 @@ class ScreenRecorder:
         self.error: str | None = None
         self.process: subprocess.Popen[str] | None = None
         self.reader: threading.Thread | None = None
+        self.stopping: bool = False
 
     def start(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -98,8 +111,14 @@ class ScreenRecorder:
                 self.error = error
                 self.on_error(error)
 
+    @property
+    def running(self) -> bool:
+        """Recording, and not asked to stop yet."""
+        return self.process is not None and self.process.poll() is None and not self.stopping
+
     def stop(self) -> None:
         """Asks the helper to finish the file; returns at once (wait() waits for it)."""
+        self.stopping = True
         if self.process and self.process.stdin and self.process.poll() is None:
             try:
                 self.process.stdin.write("stop\n")
@@ -181,17 +200,17 @@ def add_sound(picture: str, wav: str, offset: float, out: str) -> str:
     return out
 
 
-def finish(recorder: ScreenRecorder, wav: str, offset: float,
-           report: Callable[[str], object] = print) -> str | None:
-    """After Stop: meeting.mp4 with the sound; the picture alone when the sound cannot be added."""
+def finish(recorder: ScreenRecorder, wav: str, report: Callable[[str], object] = print) -> str | None:
+    """After Stop: meeting.mp4 (meeting-2.mp4, ...) with the sound; the picture alone when the
+    sound cannot be added."""
     picture = recorder.wait()
     if picture is None:
         if recorder.error:
             report(f"Screen video failed: {recorder.error}")
         return None
-    out = os.path.join(os.path.dirname(picture), VIDEO)
+    out = recorder.out
     try:
-        add_sound(picture, wav, offset, out)
+        add_sound(picture, wav, recorder.offset, out)
         os.remove(picture)
     except Exception as error:
         report(f"The sound could not be added to the screen video ({error}); it is kept without sound.")

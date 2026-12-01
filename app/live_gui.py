@@ -84,8 +84,7 @@ class App:
         self.pending_shots = []  # (seconds, path) whose mark waits for the end of its paragraph
         self.shot_count = 0
         self.shot_savers = []
-        self.video = None  # screen_video.ScreenRecorder while the screen is recorded
-        self.video_offset = 0.0  # the moment of the recording at which the video starts
+        self.videos = []  # screen_video.ScreenRecorder for each piece of screen video, in order
         self.cancelled = False
         self.events = queue.Queue()
         self.model = self.hotwords = self.session = None
@@ -897,8 +896,11 @@ class App:
             self.shot_button.pack(side="left", padx=(12, 0))
             self.shot_note = ttk.Label(frame, text="", style="Note.TLabel")
             self.shot_note.pack(side="left", padx=(6, 0))
+        if screen_video.supported():
+            self.video_button = ttk.Button(frame, text=t("win.video_start"), command=self.toggle_video)
+            self.video_button.pack(side="left", padx=(12, 0))
         self.video_note = ttk.Label(frame, text="", style="Note.TLabel")
-        self.video_note.pack(side="left", padx=(12, 0))
+        self.video_note.pack(side="left", padx=(6, 0))
         ttk.Button(frame, text=t("win.open_folder"), command=self.open_folder).pack(side="left", padx=(12, 0))
         ttk.Button(frame, text=t("win.copy"), command=self.copy_text).pack(side="left", padx=(6, 0))
         ttk.Button(frame, text="A+", width=3, style="Toolbutton", command=lambda: self.change_size(1)).pack(side="right")
@@ -987,8 +989,6 @@ class App:
             messagebox.showerror(t("win.start_failed"), str(error))
             self.start_probe()
             return
-        if self.video_on.get() and screen_video.supported():
-            self.start_video(folder)
         self.screen = "recording"
         self.back_bar.pack_forget()
         self.setup_frame.pack_forget()
@@ -1006,6 +1006,8 @@ class App:
         self.status.configure(text=t("win.recording"), foreground=RED)
         set_icon(self.root, recording=True)
         self.folder = folder
+        if self.video_on.get() and screen_video.supported():
+            self.start_video()
         target, name = self.targets[self.translate_to.current()]
         if target:
             self.add_translation_column(name)
@@ -1015,20 +1017,40 @@ class App:
                 on_info=lambda message: self.events.put(("translation_info", message)))
             self.live_translator.start()
 
-    def start_video(self, folder: str) -> None:
-        """The screen video next to the recording; when it fails, the meeting goes on without it."""
+    def recording_video(self) -> bool:
+        return bool(self.videos) and self.videos[-1].running
+
+    def toggle_video(self) -> None:
+        """The button during the recording: starts a new piece of screen video, or stops this one."""
+        if not self.session or self.session.stopping.is_set():
+            return
+        if self.recording_video():
+            self.videos[-1].stop()
+            self.video_button.configure(text=t("win.video_start"))
+            self.video_note.configure(text=t("win.video_saved", n=len(self.videos)), foreground=GREY)
+            self.add_info(t("win.video_stopped", time=tool.format_clock(self.session.seconds)))
+        else:
+            self.start_video()
+
+    def start_video(self) -> None:
+        """A piece of screen video next to the recording; when it fails, the meeting goes on without it."""
+        recorder = screen_video.ScreenRecorder(
+            self.folder, len(self.videos) + 1,
+            on_error=lambda error: self.events.put(("video_failed", error)))
+
         def started():
             # The video's first frame belongs to this moment of the recording (and the transcript).
-            self.video_offset = self.session.seconds
-            self.events.put(("video", None))
+            recorder.offset = self.session.seconds
+            self.events.put(("video", recorder.offset))
 
-        self.video = screen_video.ScreenRecorder(
-            folder, on_started=started, on_error=lambda error: self.events.put(("video_failed", error)))
+        recorder.on_started = started
         try:
-            self.video.start()
+            recorder.start()
         except OSError as error:
-            self.video = None
             self.add_info(t("win.video_failed", error=error))
+            return
+        self.videos.append(recorder)
+        self.video_button.configure(text=t("win.video_stop"))
 
     def take_screenshot(self) -> None:
         """The chosen screen at this moment of the recording. If this window covers that screen,
@@ -1085,8 +1107,8 @@ class App:
         if not self.session or self.session.stopping.is_set():
             return  # a second click while stopping does nothing
         self.stop_button.configure(text=t("win.stopping_short"), state="disabled")
-        if self.video:
-            self.video.stop()
+        for recorder in self.videos:
+            recorder.stop()
         self.status.configure(text=t("win.stopping"), foreground=GREY)
         self.stopping_overlay.place(relx=0.5, rely=0.5, anchor="center")
         self.stopping_overlay.lift()
@@ -1094,7 +1116,7 @@ class App:
             self.stop_stage_translation.pack(fill="x", pady=2, before=self.stopping_progress)
         else:
             self.stop_stage_translation.pack_forget()
-        if self.video:
+        if self.videos:
             self.stop_stage_video.pack(fill="x", pady=2, before=self.stopping_progress)
         else:
             self.stop_stage_video.pack_forget()
@@ -1108,10 +1130,9 @@ class App:
             if self.live_translator:
                 self.events.put(("stopping_stage", "translation"))
                 self.live_translator.finish()  # translates what is still waiting
-            if self.video:
+            if self.videos:
                 self.events.put(("stopping_stage", "video"))
-                screen_video.finish(self.video, self.session.wav_path, self.video_offset,
-                                    report=lambda line: print(line, flush=True))
+                self.finish_video()
             for saver in self.shot_savers:
                 saver.join()
             if self.shot_savers:
@@ -2195,9 +2216,11 @@ class App:
                     self.show_after()
                 elif kind == "video":
                     self.video_note.configure(text=t("win.video_on"), foreground=RED)
-                    self.add_info(t("win.video_started"))
+                    self.add_info(t("win.video_started", time=tool.format_clock(data)))
                 elif kind == "video_failed":
                     self.video_note.configure(text="")
+                    if self.session and not self.session.stopping.is_set():
+                        self.video_button.configure(text=t("win.video_start"))
                     self.add_info(t("win.video_failed", error=data))
                 elif kind == "stopping_stage":
                     if data == "video":
@@ -2288,18 +2311,17 @@ class App:
                 return
             self.status.configure(text=t("win.stopping_short"), foreground=GREY)
             self.root.update()
-            if self.video:
-                self.video.stop()
+            for recorder in self.videos:
+                recorder.stop()
             self.session.stop()
             self.finish_video()
         self.stop_probe()
         self.root.destroy()
 
     def finish_video(self) -> None:
-        """The screen video with its sound when the window closes during a recording."""
-        if self.video:
-            screen_video.finish(self.video, self.session.wav_path, self.video_offset,
-                                report=lambda line: print(line, flush=True))
+        """Every piece of screen video with its sound (after Stop, or when the window closes)."""
+        for recorder in self.videos:
+            screen_video.finish(recorder, self.session.wav_path, report=lambda line: print(line, flush=True))
 
     def end_session(self) -> None:
         """Ends the application when Windows asks for it, without a question: a running
@@ -2309,8 +2331,8 @@ class App:
             self.cancelled = True
             stop_process_tree(self.processing)
         if self.session and not self.session.stopping.is_set():
-            if self.video:
-                self.video.stop()
+            for recorder in self.videos:
+                recorder.stop()
             self.session.stop()
             self.finish_video()
         self.stop_probe()

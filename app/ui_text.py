@@ -275,20 +275,26 @@ TEXTS = {
                        "Делаются кнопкой во время записи и встают в текст в свой момент (meeting.md). "
                        "Остаются на этом компьютере."),
     "win.video_label": ("Screen video:", "Bildschirmvideo:", "Видео экрана:"),
-    "win.video": ("Record the main screen with the sound (meeting.mp4)",
-                  "Hauptbildschirm mit Ton aufnehmen (meeting.mp4)",
-                  "Записывать главный экран со звуком (meeting.mp4)"),
-    "win.video_note": ("A few frames a second, enough for slides and documents; this window is left out. "
-                       "The video stays on this computer. Tell the participants that the screen is recorded.",
-                       "Wenige Bilder pro Sekunde, genug für Folien und Dokumente; dieses Fenster wird "
-                       "ausgelassen. Das Video bleibt auf diesem Computer. Sagen Sie den Teilnehmenden, "
-                       "dass der Bildschirm aufgenommen wird.",
-                       "Несколько кадров в секунду, этого хватает для слайдов и документов; это окно в видео "
-                       "не попадает. Видео остаётся на этом компьютере. Предупредите участников, что экран "
-                       "записывается."),
+    "win.video": ("Start the video of the main screen with the recording (meeting.mp4)",
+                  "Video des Hauptbildschirms mit der Aufnahme starten (meeting.mp4)",
+                  "Сразу записывать видео главного экрана (meeting.mp4)"),
+    "win.video_note": ("Or start and stop it with the 🎥 button during the recording. A few frames a second, "
+                       "enough for slides and documents; this window is left out. The video stays on this "
+                       "computer. Tell the participants that the screen is recorded.",
+                       "Oder während der Aufnahme mit dem 🎥-Knopf starten und beenden. Wenige Bilder pro "
+                       "Sekunde, genug für Folien und Dokumente; dieses Fenster wird ausgelassen. Das Video "
+                       "bleibt auf diesem Computer. Sagen Sie den Teilnehmenden, dass der Bildschirm "
+                       "aufgenommen wird.",
+                       "Или запускайте и останавливайте кнопкой 🎥 во время записи. Несколько кадров в "
+                       "секунду, этого хватает для слайдов и документов; это окно в видео не попадает. Видео "
+                       "остаётся на этом компьютере. Предупредите участников, что экран записывается."),
     "win.video_on": ("🎥 video", "🎥 Video", "🎥 видео"),
-    "win.video_started": ("The screen video is being recorded.", "Das Bildschirmvideo wird aufgenommen.",
-                          "Идёт запись видео экрана."),
+    "win.video_started": ("Screen video from {time}", "Bildschirmvideo ab {time}", "Видео экрана с {time}"),
+    "win.video_stopped": ("Screen video stopped at {time}", "Bildschirmvideo bei {time} beendet",
+                          "Видео экрана остановлено на {time}"),
+    "win.video_start": ("🎥  Record screen", "🎥  Bildschirm aufnehmen", "🎥  Записать экран"),
+    "win.video_stop": ("■  Stop video", "■  Video beenden", "■  Остановить видео"),
+    "win.video_saved": ("videos: {n}", "Videos: {n}", "видео: {n}"),
     "win.video_failed": ("Screen video failed: {error}. The sound and the text are recorded as usual.",
                          "Bildschirmvideo fehlgeschlagen: {error}. Ton und Text werden wie gewohnt aufgenommen.",
                          "Видео экрана не записывается: {error}. Звук и текст записываются как обычно."),
