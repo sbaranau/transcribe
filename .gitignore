@@ -2,6 +2,8 @@
 /app/python/
 /app/venv/
 /app/models/
+# The screen video helper, built from macos/screen-recorder by setup.command.
+/app/bin/
 __pycache__/
 # Where versions before 2026-11-12 put them; setup.cmd moves them into app\.
 /python/
