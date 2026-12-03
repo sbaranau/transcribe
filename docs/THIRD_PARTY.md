@@ -17,6 +17,7 @@ not contain the models or the NVIDIA CUDA libraries: those are downloaded on fir
 | NVIDIA NeMo TitaNet-small | voice separation: voice embeddings | [sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) | CC-BY-4.0 |
 | Opus-MT ru-en, en-de (Helsinki-NLP), ONNX export | translation | [Xenova/opus-mt-ru-en](https://huggingface.co/Xenova/opus-mt-ru-en), [Xenova/opus-mt-en-de](https://huggingface.co/Xenova/opus-mt-en-de) | CC-BY-4.0 |
 | Opus-MT en-ru, de-en (Helsinki-NLP), ONNX export | translation | [Xenova/opus-mt-en-ru](https://huggingface.co/Xenova/opus-mt-en-ru), [Xenova/opus-mt-de-en](https://huggingface.co/Xenova/opus-mt-de-en) | Apache-2.0 |
+| Opus-MT pl-en, fr-en (Helsinki-NLP), ONNX export | translation from Polish and French | [Xenova/opus-mt-pl-en](https://huggingface.co/Xenova/opus-mt-pl-en), [Xenova/opus-mt-fr-en](https://huggingface.co/Xenova/opus-mt-fr-en) | Apache-2.0 |
 
 Opus-MT: Jörg Tiedemann and Santhosh Thottingal, "OPUS-MT — Building open translation services
 for the World", EAMT 2020; University of Helsinki, [Helsinki-NLP/Opus-MT](https://github.com/Helsinki-NLP/Opus-MT).

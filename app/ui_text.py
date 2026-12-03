@@ -250,12 +250,11 @@ TEXTS = {
                                "Скачано {done} из примерно {total} МБ"),
     "win.translate_ready": ("Translation model is ready.", "Übersetzungsmodell ist bereit.",
                             "Модель перевода готова."),
-    "win.translate_unsupported": ("Translation works from English, German and Russian; this meeting is "
+    "win.translate_unsupported": ("The translation does not read this language; the meeting is "
                                   "transcribed without it.",
-                                  "Übersetzt wird aus dem Englischen, Deutschen und Russischen; diese "
-                                  "Besprechung wird ohne Übersetzung transkribiert.",
-                                  "Перевод работает с английского, немецкого и русского; эта встреча "
-                                  "расшифровывается без перевода."),
+                                  "Die Übersetzung kennt diese Sprache nicht; die Besprechung wird ohne "
+                                  "Übersetzung transkribiert.",
+                                  "Перевод не знает этого языка; встреча расшифровывается без перевода."),
     "win.translate_choose_source": ("Choose the meeting language to download the model before recording.",
                                     "Wählen Sie die Besprechungssprache, um das Modell vor der Aufnahme zu laden.",
                                     "Выберите язык встречи, чтобы скачать модель до начала записи."),

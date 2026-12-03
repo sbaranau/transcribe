@@ -645,7 +645,7 @@ class App:
             self.translation_note.configure(text=t("win.translate_unsupported"), foreground=RED)
             self.refresh_start_button()
             return
-        if source not in translator.LANGUAGES:
+        if source not in translator.SOURCES:
             self.translation_note.configure(text=t("win.translate_choose_source"), foreground=GREY)
             self.refresh_start_button()
             return
