@@ -36,6 +36,7 @@ TEXTS = {
     "meeting.de": ("German", "Deutsch", "Немецкий"),
     "meeting.ru": ("Russian", "Russisch", "Русский"),
     "meeting.fr": ("French", "Französisch", "Французский"),
+    "meeting.pl": ("Polish", "Polnisch", "Польский"),
     "meeting.multi": ("Several languages", "Mehrere Sprachen", "Несколько языков"),
 
     # --- console questions (drop-files-here, --ask) ---------------------------------------------
@@ -249,6 +250,12 @@ TEXTS = {
                                "Скачано {done} из примерно {total} МБ"),
     "win.translate_ready": ("Translation model is ready.", "Übersetzungsmodell ist bereit.",
                             "Модель перевода готова."),
+    "win.translate_unsupported": ("Translation works from English, German and Russian; this meeting is "
+                                  "transcribed without it.",
+                                  "Übersetzt wird aus dem Englischen, Deutschen und Russischen; diese "
+                                  "Besprechung wird ohne Übersetzung transkribiert.",
+                                  "Перевод работает с английского, немецкого и русского; эта встреча "
+                                  "расшифровывается без перевода."),
     "win.translate_choose_source": ("Choose the meeting language to download the model before recording.",
                                     "Wählen Sie die Besprechungssprache, um das Modell vor der Aufnahme zu laden.",
                                     "Выберите язык встречи, чтобы скачать модель до начала записи."),
@@ -754,5 +761,5 @@ def text_in(code: str, key: str) -> str:
 
 def meeting_languages() -> list[tuple[str, str]]:
     """(code, name) of the meeting languages offered, the interface language first."""
-    order = [language()] + [code for code in ("en", "de", "ru", "fr") if code != language()]
+    order = [language()] + [code for code in ("en", "de", "ru", "fr", "pl") if code != language()]
     return [(code, t("meeting." + code)) for code in order] + [("multi", t("meeting.multi"))]
