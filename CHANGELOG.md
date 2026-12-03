@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.41 — 2026-12-03
+
+- Translation from Polish and French into English, German and Russian (into German and Russian
+  through English). As for the other languages, the models a chosen pair needs are downloaded
+  before the recording starts, or before a recording is translated. There are no models into
+  Polish or French.
+- Fixed: a Polish recording with the language left on "Detect automatically" was translated as
+  if it were English, which gave its words in Cyrillic letters instead of a translation. The
+  translation of a recording now uses the language heard in it, and the live translation leaves a
+  phrase in a language it cannot read as it is.
+
 ## v1.40 — 2026-12-03
 
 - Polish can be chosen as the meeting language, with Polish speaker labels ("Ty", "Rozmówca 2",
