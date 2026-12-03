@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.40 — 2026-12-03
+
+- Polish can be chosen as the meeting language, with Polish speaker labels ("Ty", "Rozmówca 2",
+  "Mówca 2").
+- The local translation works from English, German and Russian. For a meeting in Polish or French
+  the window now says so and transcribes without a translation; before, its phrases were taken for
+  English or German and translated into nonsense.
+
 ## v1.39 — 2026-12-01
 
 - Screen video on macOS 15 and later: a "🎥 Record screen" button during the meeting starts a video
