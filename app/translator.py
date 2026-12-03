@@ -26,13 +26,17 @@ import paths
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(paths.MODELS_DIR, "translation")
-LANGUAGES = ("en", "de", "ru")
+LANGUAGES = ("en", "de", "ru")  # translated into, and from
+# Translated from only, into the languages above through English: there are no models into them.
+SOURCES = LANGUAGES + ("pl", "fr")
 # Direction -> (repository, pinned revision).
 MODELS = {
     ("ru", "en"): ("Xenova/opus-mt-ru-en", "afe8c6c738ec81b6d033fd8f44f9678a639a7c67"),
     ("en", "ru"): ("Xenova/opus-mt-en-ru", "e050376e960175e8ddc5cff85025dc8436cddd68"),
     ("de", "en"): ("Xenova/opus-mt-de-en", "399dfd68706739fffd503f876093e455ae268a06"),
     ("en", "de"): ("Xenova/opus-mt-en-de", "1ca130c44c4c5441ef16d48aae521a424ab644f7"),
+    ("pl", "en"): ("Xenova/opus-mt-pl-en", "aeaf0e003b045248c28a559a5ce6027b54ebdaba"),
+    ("fr", "en"): ("Xenova/opus-mt-fr-en", "6b166a182780e118c997879d0ad5be4b53671644"),
 }
 # "" = the full-precision export; "_quantized" = 8-bit, a quarter of the size (see README).
 VARIANT = ""
@@ -44,10 +48,9 @@ HEADER = re.compile(r"^(\[\d\d:\d\d:\d\d\]\s+(?:[^:\n\[\]]{1,40}:\s+)?)(.*)$", r
 
 
 def translatable(language: str | None) -> bool:
-    """Whether a meeting in this language can be translated: one of LANGUAGES, or not chosen
-    (detected, also per phrase for several languages). French or Polish cannot: the models
-    would take them for English or German."""
-    return language in LANGUAGES or language in (None, "", "multi")
+    """Whether a meeting in this language can be translated: one of SOURCES, or not chosen
+    (detected, also per phrase for several languages)."""
+    return language in SOURCES or language in (None, "", "multi")
 
 
 def route(source: str, target: str) -> list[tuple[str, str]]:
@@ -284,7 +287,9 @@ class Translator:
 # The tool's own speaker labels (transcribe.STREAM_LABELS, SPEAKER_LABELS): you, the other side
 # as a whole, one voice of the other side, one speaker of a recording.
 LABELS = {"en": ("You", "Others", "Speaker", "Speaker"), "de": ("Sie", "Andere", "Sprecher", "Sprecher"),
-          "ru": ("Вы", "Собеседники", "Собеседник", "Говорящий")}
+          "ru": ("Вы", "Собеседники", "Собеседник", "Говорящий"),
+          # Recognised in a Polish or French transcript, translated into one of the above.
+          "pl": ("Ty", "Rozmówcy", "Rozmówca", "Mówca"), "fr": ("Vous", "Autres", "Intervenant", "Intervenant")}
 
 
 def translate_label(label: str, target: str) -> str:
@@ -331,17 +336,34 @@ ENGLISH = set("the and is not we you it a an to with on for of that this are be 
               "if or what so just do there they".split())
 
 
+# Letters that hardly ever occur in English or German text: Polish ones make a text Polish,
+# Czech ones (no model) one that is not translated. French and Spanish accents do occur in English
+# and German, in loanwords and names like Café or Señor; such texts are told apart by their words.
+POLISH_LETTERS = re.compile(r"[ąćęłńśźż]")
+CZECH_LETTERS = re.compile(r"[čďěňřšťů]")
+
+
 def detect(text: str, fallback: str | None = None) -> str | None:
-    """en, de or ru by the letters and the most common words; fallback when it cannot tell."""
+    """en, de, ru or pl by the letters and the most common words; fallback when it cannot tell,
+    and None for a text in another language (French, Czech, ...)."""
     letters = re.findall(r"[^\W\d_]", text)
     if not letters:
         return fallback
     cyrillic = sum("а" <= c.lower() <= "я" or c.lower() == "ё" for c in letters)
     if cyrillic / len(letters) > 0.5:
         return "ru"
-    words = re.findall(r"[a-zäöüß']+", text.lower())
-    german = sum(w in GERMAN for w in words) + 2 * len(re.findall(r"[äöüß]", text.lower()))
+    lower = text.lower()
+    if CZECH_LETTERS.search(lower):
+        return None
+    if POLISH_LETTERS.search(lower):
+        return "pl"
+    words = re.findall(r"[a-zäöüß']+", lower)
+    german = sum(w in GERMAN for w in words) + 2 * len(re.findall(r"[äöüß]", lower))
     english = sum(w in ENGLISH for w in words)
+    # English or German text has these common words everywhere (about every fourth word); a
+    # few of them by chance ("a", "to", "no" in Polish) do not make a text English.
+    if len(words) >= 20 and max(german, english) < 0.08 * len(words):
+        return None
     if german == english:
         return fallback
     return "de" if german > english else "en"
@@ -357,7 +379,7 @@ class LiveTranslator(threading.Thread):
     def __init__(self, target: str, meeting_language: str | None, path: str, on_result, on_info):
         super().__init__(daemon=True)
         self.target, self.path = target, path
-        self.language = meeting_language if meeting_language in LANGUAGES else None
+        self.language = meeting_language if meeting_language in SOURCES else None
         self.on_result, self.on_info = on_result, on_info
         self.items = queue.Queue()
         self.translators = {}
@@ -390,10 +412,15 @@ class LiveTranslator(threading.Thread):
                 start, label, text, new_paragraph, tag = item
                 if self.failed:
                     continue
-                source = self.language or detect(text, last) or "en"
-                last = source
+                # A phrase in a language the models do not read (Polish, French, ...) is shown as
+                # it is: translated as English it would come out as its words in other letters.
+                source = self.language or detect(text, last)
+                last = source or last
                 try:
-                    translated = text if source == self.target else self.translator_for(source).text(text)
+                    if source is None or source == self.target:
+                        translated = text
+                    else:
+                        translated = self.translator_for(source).text(text)
                 except Exception as error:
                     self.fail(error)
                     continue
@@ -420,7 +447,9 @@ def translate_file(path: str, target: str, out_path: str, source: str | None = N
     """Translates a transcript file line by line into out_path; returns out_path."""
     with open(path, encoding="utf-8") as file:
         lines = file.read().splitlines()
-    source = source if source in LANGUAGES else detect(" ".join(lines[:200]), "en")
+    source = source if source in SOURCES else detect(" ".join(lines[:200]), "en")
+    if source is None:
+        raise ValueError("the language of the transcript is not one the translation reads")
     if source == target:
         raise ValueError(f"the transcript is already in {target}")
     translator = Translator(source, target, report)

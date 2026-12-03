@@ -262,9 +262,11 @@ translation and `meeting.live.<lang>.txt`. `app\translator.py`:
 
 - Models: [Opus-MT](https://github.com/Helsinki-NLP/Opus-MT) of the University of Helsinki
   (Marian transformer-base, about 75 M parameters; CC-BY 4.0 for ru-en and en-de, Apache-2.0 for
-  en-ru and de-en), in the ONNX export of the `Xenova/opus-mt-*` repositories, pinned to a
-  revision, full precision (about 440 MB per direction), downloaded on first use into
-  `app\models\translation\` (`download_models.py --translation` fetches all four). There is no
+  en-ru, de-en, pl-en and fr-en), in the ONNX export of the `Xenova/opus-mt-*` repositories, pinned
+  to a revision, full precision (about 440 MB per direction), downloaded on first use into
+  `app\models\translation\` (`download_models.py --translation` fetches all six). Polish and
+  French are translated from only (`translator.SOURCES`), into German and Russian through English:
+  there is no ONNX export of en-pl or en-fr in that format. There is no
   base model for German<->Russian, so it goes through English; the large `opus-mt-tc-big-de-zle`
   has no ready ONNX export and would need PyTorch to convert.
 - Runtime: ONNX Runtime (CPU) and `tokenizers`, both already installed with faster-whisper; no new

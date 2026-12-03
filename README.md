@@ -34,8 +34,8 @@ remains available for developers. See the
 - **Records the screen as video** on macOS 15 and later: a button during the call starts and
   stops it, the meeting's sound is added after Stop, and `meeting.mp4` runs on the same clock as
   the transcript's timestamps.
-- **Translates** between English, German and Russian locally (Opus-MT), live in a second column
-  or afterwards.
+- **Translates** between English, German and Russian, and from Polish and French into them,
+  locally (Opus-MT), live in a second column or afterwards.
 - **Optional AI steps** with an AI you have installed and signed in to (Claude Code, ChatGPT
   through the Codex CLI, Gemini CLI, GitHub Copilot CLI, Qwen Code, or a local model in Ollama,
   LM Studio, Jan, GPT4All, llama.cpp, vLLM and others; no API keys): put in names and fix

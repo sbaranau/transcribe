@@ -621,6 +621,9 @@ def transcribe_file(model, path: str, args) -> str:
         # next to a long pause can start minutes before its words are said.
         word_timestamps=True,
     )
+    # The translation after the transcript reads the language from here when none was chosen:
+    # Whisper tells it from the sound, better than any guess from the text.
+    args.detected_language = None if multilingual else info.language
     language_note = ", several languages" if multilingual else ""
     print(f"Language: {info.language} (p={info.language_probability:.2f}){language_note}, "
           f"duration {format_clock(info.duration)}", flush=True)
@@ -860,7 +863,7 @@ def ask_options(args, has_media: bool) -> None:
         choice = ask(t("ask.summary"), yes_no(), t("no"), number_in(1, 2))
         args.summary = choice == 1
     if not args.translate and translator.translatable(args.language):
-        source = args.language if args.language in translator.LANGUAGES else None
+        source = args.language if args.language in translator.SOURCES else None
         targets = [code for code in ui_text.meeting_languages()[:3] if code[0] != source]
         choice = ask(t("ask.translate"), [f"{n} - {name}" for n, (_, name) in enumerate(targets, start=1)],
                      t("no"), number_in(1, len(targets)))
@@ -909,14 +912,17 @@ def translate(source: str, base: str, args) -> bool:
         if os.path.exists(out_path) and not args.force:
             print(f"Translation exists, kept: {out_path} (--force redoes it)", flush=True)
         else:
-            if not translator.translatable(args.language):
-                print("Translation skipped: the transcript is not in English, German or Russian.", flush=True)
+            # The language chosen, else the one Whisper heard, else (a transcript file) told from the text.
+            language = args.language or getattr(args, "detected_language", None)
+            if not translator.translatable(language):
+                print(f"Translation skipped: the transcript is in {language}; the local translation "
+                      f"works from {', '.join(translator.SOURCES)}.", flush=True)
                 return True
-            language = args.language if args.language in translator.LANGUAGES else None
             text = open(source, encoding="utf-8").read()
-            language = language or translator.detect(text[:20000])
-            if language not in translator.LANGUAGES:
-                print("Translation skipped: the transcript is not in English, German or Russian.", flush=True)
+            if language not in translator.SOURCES:  # not chosen, or several languages
+                language = translator.detect(text[:20000])
+            if language not in translator.SOURCES:
+                print("Translation skipped: the language of the transcript could not be told.", flush=True)
                 return True
             if language == target:
                 print(f"Translation skipped: the transcript is already in {target}.", flush=True)
@@ -1086,6 +1092,7 @@ def main(argv: list[str] | None = None) -> int:
     for number, path in enumerate(media, start=1):
         print(f"\n[{number}/{len(media)}] {path}", flush=True)
         txt_path = None
+        args.detected_language = None
         try:
             txt_path = transcribe_file(model, path, args)
         except Exception as error:
@@ -1104,6 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
         elif not after_transcript(txt_path, args):
             failures += 1
 
+    args.detected_language = None  # a transcript file: its language is told from the text
     for path in transcripts:
         print(f"\n{path}", flush=True)
         if not after_transcript(path, args):
