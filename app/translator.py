@@ -43,6 +43,13 @@ MAX_SENTENCE_TOKENS = 400  # the models take 512; longer pieces are cut at comma
 HEADER = re.compile(r"^(\[\d\d:\d\d:\d\d\]\s+(?:[^:\n\[\]]{1,40}:\s+)?)(.*)$", re.S)
 
 
+def translatable(language: str | None) -> bool:
+    """Whether a meeting in this language can be translated: one of LANGUAGES, or not chosen
+    (detected, also per phrase for several languages). French or Polish cannot: the models
+    would take them for English or German."""
+    return language in LANGUAGES or language in (None, "", "multi")
+
+
 def route(source: str, target: str) -> list[tuple[str, str]]:
     """The model steps from one language to another: direct, or through English."""
     if source == target:

@@ -120,14 +120,14 @@ WINDOW_SHIFT_RATIO = 0.25
 # Calls recorded by the live mode: (you, the other side as a whole, one person of the other side).
 STREAM_LABELS = {"ru": ("Вы", "Собеседники", "Собеседник"), "en": ("You", "Others", "Speaker"),
                  "de": ("Sie", "Andere", "Sprecher"), "fr": ("Vous", "Autres", "Intervenant"),
-                 "uk": ("Ви", "Співрозмовники", "Співрозмовник")}
+                 "pl": ("Ty", "Rozmówcy", "Rozmówca"), "uk": ("Ви", "Співрозмовники", "Співрозмовник")}
 # In such a call, a word is yours when the microphone channel is this many times louder than the
 # computer channel (6 dB); echo of the other side in the microphone is quieter than the original.
 CALL_CHANNEL_MARGIN = 2.0
 # ... and carries real speech: the live mode brings your voice to about -20 dB, while microphone
 # background noise could otherwise win over a quiet moment of the other side.
 CALL_MIC_MIN_LEVEL = 0.01  # -40 dB
-SPEAKER_LABELS = {"ru": "Говорящий", "uk": "Мовець", "de": "Sprecher", "fr": "Intervenant",
+SPEAKER_LABELS = {"ru": "Говорящий", "uk": "Мовець", "de": "Sprecher", "fr": "Intervenant", "pl": "Mówca",
                   "it": "Parlante", "es": "Hablante"}
 
 
@@ -859,7 +859,7 @@ def ask_options(args, has_media: bool) -> None:
     if not args.summary:
         choice = ask(t("ask.summary"), yes_no(), t("no"), number_in(1, 2))
         args.summary = choice == 1
-    if not args.translate:
+    if not args.translate and translator.translatable(args.language):
         source = args.language if args.language in translator.LANGUAGES else None
         targets = [code for code in ui_text.meeting_languages()[:3] if code[0] != source]
         choice = ask(t("ask.translate"), [f"{n} - {name}" for n, (_, name) in enumerate(targets, start=1)],
@@ -909,6 +909,9 @@ def translate(source: str, base: str, args) -> bool:
         if os.path.exists(out_path) and not args.force:
             print(f"Translation exists, kept: {out_path} (--force redoes it)", flush=True)
         else:
+            if not translator.translatable(args.language):
+                print("Translation skipped: the transcript is not in English, German or Russian.", flush=True)
+                return True
             language = args.language if args.language in translator.LANGUAGES else None
             text = open(source, encoding="utf-8").read()
             language = language or translator.detect(text[:20000])

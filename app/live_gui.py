@@ -641,6 +641,10 @@ class App:
             self.translation_note.configure(text=t("win.translate_note"), foreground=GREY)
             self.refresh_start_button()
             return
+        if not translator.translatable(source):
+            self.translation_note.configure(text=t("win.translate_unsupported"), foreground=RED)
+            self.refresh_start_button()
+            return
         if source not in translator.LANGUAGES:
             self.translation_note.configure(text=t("win.translate_choose_source"), foreground=GREY)
             self.refresh_start_button()
@@ -1009,6 +1013,9 @@ class App:
         if self.video_on.get() and screen_video.supported():
             self.start_video()
         target, name = self.targets[self.translate_to.current()]
+        if target and not translator.translatable(language):
+            target = None
+            self.add_info(t("win.translate_unsupported"))
         if target:
             self.add_translation_column(name)
             self.live_translator = translator.LiveTranslator(

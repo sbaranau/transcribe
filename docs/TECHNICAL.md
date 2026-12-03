@@ -70,7 +70,7 @@ A Russian guide is in [ИНСТРУКЦИЯ.md](../ИНСТРУКЦИЯ.md).
 
 Drag recordings in Explorer onto the "Расшифровать запись" shortcut (or double-click it and
 drag a file into the window). It writes `<name>.txt` and `<name>.srt` and asks, in Russian, with numbered answers
-(Enter = "don't know" / "no"): the language (Russian, English, German, French, several
+(Enter = "don't know" / "no"): the language (Russian, English, German, French, Polish, several
 languages, or detect), whether to separate speakers and how many there are (or estimate),
 whether an AI should check the text (only with speakers), whether to make a summary, and, if
 either is wanted, which of the AI tools found on the computer to use.
