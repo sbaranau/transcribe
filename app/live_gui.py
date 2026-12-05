@@ -49,6 +49,7 @@ from ui_text import t
 
 # Stored in ui.local.ini for "do not record the microphone", whatever the interface language.
 NO_MICROPHONE = "<none>"
+DEFAULT_MICROPHONE = "<default>"  # the system's microphone at the start: a headset once it is put on
 OLD_NO_MICROPHONE = "Не записывать микрофон"  # what versions before 2026-11-13 stored
 # The language and microphone chosen last time are offered again (local, not in git).
 UI_SETTINGS = paths.config("ui.local.ini")
@@ -80,6 +81,9 @@ class App:
         self.translation_loading = False
         self.translation_loading_pair = None
         self.translation_text = None
+        self.following = {}  # text widget -> whether new text keeps its end in view (follow_text)
+        self.default_microphone = None  # the system's microphone when the list was read
+        self.microphone_picked = False  # a microphone was chosen here, not the system's
         self.translation_column = None
         self.pending_shots = []  # (seconds, path) whose mark waits for the end of its paragraph
         self.shot_count = 0
@@ -176,7 +180,7 @@ class App:
         if version and updates.is_newer(version):
             if sys.platform == "darwin":
                 self.update_macos(version)
-            elif messagebox.askyesno(t("win.update_title"), t("win.update_text", version=version)):
+            elif ask_yes_no(self.root, t("win.update_title"), t("win.update_text", version=version)):
                 webbrowser.open(updates.RELEASES_URL)
         elif manual and version:
             messagebox.showinfo(t("win.update_title"), t(
@@ -188,7 +192,7 @@ class App:
         """macOS cannot replace an app that is open, so the new DMG is downloaded and this app
         quits; nothing is lost, since a recording defers this offer until it is stopped. A
         processing that still runs is finished first."""
-        if not messagebox.askyesno(t("win.update_title"), t("win.update_text_macos", version=version)):
+        if not ask_yes_no(self.root, t("win.update_title"), t("win.update_text_macos", version=version)):
             return
         webbrowser.open(updates.macos_download_url(version))
         if self.processing and self.processing.poll() is None:
@@ -288,21 +292,30 @@ class App:
         microphones, default_microphone, speakers = live.list_devices()
         self.has_computer_audio = bool(speakers)
         self.microphones = {m.name: m for m in microphones}
+        self.default_microphone = default_microphone
         ttk.Label(frame, text=t("win.microphone")).grid(row=2, column=0, sticky="w", pady=3)
         microphone_line = ttk.Frame(frame)
         microphone_line.grid(row=2, column=1, sticky="w", pady=3)
-        self.microphone = ttk.Combobox(microphone_line, state="readonly", width=40,
-                                       values=list(self.microphones) + [t("win.no_microphone")])
-        self.microphone.bind("<<ComboboxSelected>>", lambda _event: self.start_probe())
+        # The list is read again each time it opens: a headset put on after the start is in it.
+        self.microphone = ttk.Combobox(microphone_line, state="readonly", width=48,
+                                       postcommand=self.refresh_microphones)
+        self.microphone.bind("<<ComboboxSelected>>", self.on_microphone_chosen)
+        self.microphone_values()
         # Levels before the start, so a silent microphone is noticed before the meeting.
         self.setup_meters = {}
+        # The system's microphone unless one was picked here: until 1.42 the window remembered
+        # whichever was shown, so a microphone shown by default stayed even after a headset
+        # was put on (the call program then used the headset, this window the laptop).
         last_microphone = remembered.get("microphone")
-        if last_microphone in self.microphones:
-            self.microphone.set(last_microphone)
-        elif last_microphone in (NO_MICROPHONE, OLD_NO_MICROPHONE) or not default_microphone:
+        self.microphone_picked = remembered.get("microphone_picked") == "1"
+        if last_microphone in (NO_MICROPHONE, OLD_NO_MICROPHONE):
             self.microphone.set(t("win.no_microphone"))
+        elif self.microphone_picked and last_microphone in self.microphones:
+            self.microphone.set(last_microphone)
+        elif default_microphone:
+            self.microphone.current(0)
         else:
-            self.microphone.set(default_microphone.name)
+            self.microphone.set(t("win.no_microphone"))
         self.microphone.pack(anchor="w")
         meter_line = ttk.Frame(microphone_line)
         meter_line.pack(anchor="w", pady=(4, 0))
@@ -571,12 +584,52 @@ class App:
         note = ttk.Label(parent, text="", style="Note.TLabel")
         return canvas, bar, note, [time.time()]
 
+    def default_microphone_label(self) -> str:
+        name = self.default_microphone.name if self.default_microphone else "—"
+        return t("win.mic_default", name=name)
+
+    def microphone_values(self) -> None:
+        values = [t("win.no_microphone")] if not self.default_microphone else [self.default_microphone_label()]
+        self.microphone.configure(values=values + list(self.microphones) + [t("win.no_microphone")])
+
+    def refresh_microphones(self) -> None:
+        """Reads the devices again (the list is opening); the choice stays."""
+        was_default = self.microphone.current() == 0 and self.default_microphone is not None
+        chosen = self.microphone.get()
+        try:
+            microphones, self.default_microphone, _ = live.list_devices()
+        except Exception as error:
+            print(f"Devices not read again: {error}", flush=True)
+            return
+        self.microphones = {m.name: m for m in microphones}
+        self.microphone_values()
+        if was_default and self.default_microphone:
+            self.microphone.current(0)
+        elif chosen in self.microphones or chosen == t("win.no_microphone"):
+            self.microphone.set(chosen)
+        else:  # the device is gone
+            self.microphone.current(0)
+
+    def on_microphone_chosen(self, _event=None) -> None:
+        self.microphone_picked = not (self.microphone.current() == 0 and self.default_microphone is not None)
+        self.start_probe()
+
+    def chosen_microphone(self):
+        """The device to record: for the system's microphone the one it is right now."""
+        chosen = self.microphone.get()
+        if self.microphone.current() == 0 and self.default_microphone is not None:
+            try:
+                return live.list_devices()[1]
+            except Exception:
+                return self.default_microphone
+        return self.microphones.get(chosen)
+
     def start_probe(self) -> None:
         """Listens to the chosen microphone and outputs while the setup screen is shown."""
         self.stop_probe()
         if self.screen != "live":
             return
-        microphone = self.microphones.get(self.microphone.get())
+        microphone = self.chosen_microphone()
         speakers = [speaker for speaker, var in self.speakers if var.get()]
         for canvas, bar, note, heard in self.setup_meters.values():
             canvas.coords(bar, 0, 0, 0, 6)
@@ -724,8 +777,15 @@ class App:
 
     def chosen_settings(self) -> dict:
         microphone = self.microphone.get()
+        if self.microphone.current() == 0 and self.default_microphone is not None:
+            remembered_microphone = DEFAULT_MICROPHONE
+        elif microphone in self.microphones:
+            remembered_microphone = microphone
+        else:
+            remembered_microphone = NO_MICROPHONE
         return {"language": self.languages[self.language.current()][0] or "",
-                "microphone": microphone if microphone in self.microphones else NO_MICROPHONE,
+                "microphone": remembered_microphone,
+                "microphone_picked": "1" if self.microphone_picked else "0",
                 "translate": self.targets[self.translate_to.current()][0] or "",
                 "folder": self.folder_var.get().strip(),
                 "screen": str(self.screen_choice.current()) if self.screens else "",
@@ -814,6 +874,7 @@ class App:
         self.panes = ttk.PanedWindow(frame, orient="horizontal")
         self.panes.pack(fill="both", expand=True)
         left, self.text = self.text_column(self.panes, t("win.transcript_head"))
+        self.follow_text(self.text, on_change=lambda following: following and self.to_end.place_forget())
         self.panes.add(left, weight=1)
         self.apply_text_size()
         self.text.insert("end", t("win.text_hint"), ("hint",))
@@ -865,14 +926,46 @@ class App:
                        background=C.field, foreground=C.text, insertbackground=C.text,
                        selectbackground=C.selection, selectforeground=C.text, spacing3=4, height=8,
                        highlightthickness=1, highlightbackground=C.border, highlightcolor=C.border)
-        scroll = ttk.Scrollbar(column, command=text.yview)
+        # Scrolling by the person (not by new text) is told to the window as <<UserScroll>>.
+        def scroll_command(*args) -> None:
+            text.yview(*args)
+            text.event_generate("<<UserScroll>>")
+
+        scroll = ttk.Scrollbar(column, command=scroll_command)
         text.configure(yscrollcommand=scroll.set)
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<TouchpadScroll>", "<Prior>",
+                         "<Next>", "<Up>", "<Down>", "<Home>", "<End>", "<B1-Motion>"):
+            try:
+                text.bind(sequence, lambda _event: text.event_generate("<<UserScroll>>"), add="+")
+            except tk.TclError:  # <TouchpadScroll> exists from Tk 8.7 on
+                pass
         scroll.pack(side="right", fill="y")
         text.pack(side="left", fill="both", expand=True)
         return column, text
 
+    def follow_text(self, widget: tk.Text, on_change=None) -> None:
+        """New text keeps the end of `widget` in view until the person scrolls up, and again once
+        they scroll back to the end. Where the view is right now is not enough to tell: a line
+        appearing under the text (the draft, a banner) makes the area lower and hides the end
+        without anyone scrolling."""
+        self.following[str(widget)] = True
+
+        def scrolled(_event=None):
+            # After Tk has moved the view.
+            def check():
+                self.following[str(widget)] = widget.yview()[1] >= 0.999
+                if on_change:
+                    on_change(self.following[str(widget)])
+            widget.after_idle(check)
+
+        widget.bind("<<UserScroll>>", scrolled, add="+")
+
+    def following_end(self, widget: tk.Text | None) -> bool:
+        return widget is not None and self.following.get(str(widget), True)
+
     def add_translation_column(self, name: str) -> None:
         right, self.translation_text = self.text_column(self.panes, t("win.translation_head", language=name), "translation")
+        self.follow_text(self.translation_text)
         self.translation_column = right
         self.translation_text.configure(background=C.field_alt, state="disabled")
         self.panes.add(right, weight=1)
@@ -950,7 +1043,7 @@ class App:
     # --- recording --------------------------------------------------------------------------------
 
     def start(self) -> None:
-        microphone = self.microphones.get(self.microphone.get())
+        microphone = self.chosen_microphone()
         speakers = [speaker for speaker, var in self.speakers if var.get()]
         if microphone is None and not speakers:
             messagebox.showwarning(t("win.nothing_title"), t("win.nothing_text"))
@@ -1159,9 +1252,10 @@ class App:
     # --- text -------------------------------------------------------------------------------------
 
     def at_end(self) -> bool:
-        return self.text.yview()[1] >= 0.999
+        return self.following_end(self.text)
 
     def scroll_to_end(self) -> None:
+        self.following[str(self.text)] = True
         self.text.see("end")
         self.to_end.place_forget()
 
@@ -1267,13 +1361,18 @@ class App:
         if number is None:
             number = (self.mention_shown + 1) % len(self.mention_list)
         self.mention_shown = number
+        # New text must not pull the view away from the mention; "To the end" goes back.
+        self.following[str(self.text)] = False
         self.text.see(f"mention{number}")
+        self.to_end.place(relx=1.0, rely=1.0, x=-30, y=-12, anchor="se")
         self.mention_banner.pack_forget()
 
     def add_translation(self, start: float, label: str | None, text: str, new_paragraph: bool, tag) -> None:
         """A translated phrase in the second column, in the paragraphs of the original."""
         widget = self.translation_text
-        follow = widget.yview()[1] >= 0.999
+        if widget is None:
+            return
+        follow = self.following_end(widget)
         widget.configure(state="normal")
         if new_paragraph:
             gap = "\n\n" if widget.index("end-1c") != "1.0" else ""
@@ -1288,6 +1387,7 @@ class App:
         widget.configure(state="disabled")
         if follow:
             widget.see("end")
+            widget.after_idle(lambda: self.following_end(widget) and widget.see("end"))
 
     def add_translation_info(self, message: str) -> None:
         widget = self.translation_text
@@ -1323,11 +1423,16 @@ class App:
                 self.draft_bar.pack(side="bottom", fill="x", pady=(6, 0))
         else:
             self.draft_bar.pack_forget()
+        if follow:
+            self.root.update_idletasks()  # the text area takes its new height before scrolling
         self.after_insert(follow)
 
     def show_mic_warning(self, silent: bool) -> None:
         follow = self.at_end()
         if silent:
+            sources = self.session.sources if self.session else []
+            recorded = next((s.device.name for s in sources if not s.loopback), "—")
+            self.mic_warning.configure(text=t("win.mic_warning") + "\n" + t("win.mic_recorded", name=recorded))
             self.mic_warning.grid(row=2, column=0, columnspan=3, sticky="we", pady=(4, 2))
         else:
             self.mic_warning.grid_remove()
@@ -1342,6 +1447,8 @@ class App:
     def after_insert(self, follow: bool) -> None:
         if follow:
             self.text.see("end")
+            # Once a draft or a banner that just appeared has taken its room, the end again.
+            self.text.after_idle(lambda: self.following_end(self.text) and self.text.see("end"))
         else:
             self.to_end.place(relx=1.0, rely=1.0, x=-30, y=-12, anchor="se")
 
@@ -2102,7 +2209,9 @@ class App:
                           (f"meeting.{code}.txt", "win.translation"),
                           (f"meeting.live.{code}.checked.txt", "win.checked_translation"),
                           (f"meeting.live.{code}.txt", "win.translation")]
-            names += [("meeting.summary.md", "win.summary_file"), ("meeting.live.summary.md", "win.summary_file"),
+            names += [("meeting.summary.html", "win.summary_file"), ("meeting.live.summary.html", "win.summary_file"),
+                      # Made by versions before 1.42.
+                      ("meeting.summary.md", "win.summary_file"), ("meeting.live.summary.md", "win.summary_file"),
                       ("mentions.txt", "win.mentions_file")]
             found, shown = [], []
             for name, key in names:
@@ -2115,7 +2224,7 @@ class App:
         suffixes = [(".checked.txt", "win.checked_text"), (".txt", "win.text")]
         for code in translator.LANGUAGES:
             suffixes += [(f".{code}.checked.txt", "win.checked_translation"), (f".{code}.txt", "win.translation")]
-        suffixes.append((".summary.md", "win.summary_file"))
+        suffixes += [(".summary.html", "win.summary_file"), (".summary.md", "win.summary_file")]
         groups = []
         for path in self.files:
             base = self.file_base(path)
@@ -2309,12 +2418,12 @@ class App:
 
     def on_close(self) -> None:
         if self.processing and self.processing.poll() is None:
-            if not messagebox.askyesno(t("win.processing_title"), t("win.close_processing")):
+            if not ask_yes_no(self.root, t("win.processing_title"), t("win.close_processing")):
                 return
             self.cancelled = True
             stop_process_tree(self.processing)
         elif self.session and not self.session.stopping.is_set():
-            if not messagebox.askyesno(t("win.recording_title"), t("win.close_question")):
+            if not ask_yes_no(self.root, t("win.recording_title"), t("win.close_question")):
                 return
             self.status.configure(text=t("win.stopping_short"), foreground=GREY)
             self.root.update()
@@ -2598,6 +2707,44 @@ class AiSetupDialog:
             self.window.destroy()
         self.app.ai_setup = None
         self.app.search_ai()  # an AI installed meanwhile is offered right away
+
+
+def ask_yes_no(root, title: str, text: str) -> bool:
+    """A question with Yes and No in the interface language. The system's own dialog shows its
+    buttons in the language of the system (macOS: in English, since the app has no translations
+    of its own), next to a question in the interface language."""
+    window = tk.Toplevel(root)
+    window.title(title)
+    window.resizable(False, False)
+    window.transient(root)
+    theme.title_bar(window)
+    answer = [False]
+
+    def close(value: bool) -> None:
+        answer[0] = value
+        window.destroy()
+
+    frame = ttk.Frame(window, padding=(22, 18, 22, 16))
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=text, font=(FONT, 11), wraplength=440, justify="left").pack(anchor="w")
+    buttons = ttk.Frame(frame)
+    buttons.pack(anchor="e", pady=(18, 0))
+    no = ttk.Button(buttons, text=t("no").capitalize(), command=lambda: close(False))
+    yes = ttk.Button(buttons, text=t("yes").capitalize(), style="Accent.TButton", command=lambda: close(True))
+    no.pack(side="left", padx=(0, 8))
+    yes.pack(side="left")
+    window.protocol("WM_DELETE_WINDOW", lambda: close(False))
+    window.bind("<Escape>", lambda _event: close(False))
+    window.bind("<Return>", lambda _event: close(True))
+    window.update_idletasks()
+    # Centred over the main window.
+    x = root.winfo_rootx() + (root.winfo_width() - window.winfo_width()) // 2
+    y = root.winfo_rooty() + (root.winfo_height() - window.winfo_height()) // 3
+    window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+    yes.focus_set()
+    window.grab_set()
+    root.wait_window(window)
+    return answer[0]
 
 
 def stop_process_tree(process: subprocess.Popen) -> None:

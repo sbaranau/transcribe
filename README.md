@@ -178,7 +178,7 @@ The results of a recording go into a folder next to it:
 | `<name>.txt`, `<name>.srt` | the transcript in paragraphs with `[hh:mm:ss]` timestamps (and speakers), and subtitles |
 | `<name>.checked.txt` | with names put in and speaker borders fixed by the AI |
 | `<name>.de.txt`, `<name>.de.checked.txt` | the translation, and its AI-corrected version |
-| `<name>.summary.md` | the summary: main ideas, decisions, tasks, every date mentioned, open questions |
+| `<name>.summary.html` | the summary, opened in any browser: main ideas, decisions, tasks, every date mentioned, open questions |
 | `meeting.mp4`, `meeting-2.mp4`, ... | macOS: the screen video recorded during the call, with the meeting's sound; one file for each time the video was started |
 | `meeting.md`, `screenshots/` | with screenshots taken during the call: the transcript as Markdown with each screenshot at its moment; "Export to HTML" in the window makes `meeting.html` with the pictures inside, for any browser |
 
