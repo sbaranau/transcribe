@@ -105,6 +105,7 @@ class App:
         self.history_item = None
         self.history_source_valid = True
         self.model_loading = False
+        self.model_error = False
         self.pending_update = None
         self.text_size = 13
         self.base_folder = os.path.join(live.documents_folder(), "Transcripts")
@@ -154,9 +155,6 @@ class App:
             args.files, inputs, args.inputs = False, list(args.inputs), []
             self.show_home()
             root.after(150, lambda: self.open_files(inputs or self.ask_files()))
-        else:
-            # Loaded meanwhile, so a meeting can start right away; dropped if a file is chosen.
-            self.start_model_loading()
         if not args.files and self.screen is None:
             self.show_live_setup() if start_screen == "live" else self.show_home()
         if os.environ.get("TRANSCRIBE_CHECK_UPDATES") == "1":
@@ -268,6 +266,7 @@ class App:
         self.advanced_widgets = []
 
         remembered = self.load_ui_settings()
+        self.live_transcription = tk.BooleanVar(value=remembered.get("live_transcription", "1") == "1")
         if not self.args.out_dir and remembered.get("folder"):
             self.base_folder = os.path.abspath(os.path.expanduser(remembered["folder"]))
         self.languages = [(None, t("meeting.auto"))] + ui_text.meeting_languages()
@@ -355,8 +354,9 @@ class App:
         self.mention_on = tk.BooleanVar(value=remembered.get("mention") == "1")
         options = ttk.Frame(box)
         options.pack(anchor="w")
-        ttk.Checkbutton(options, text=t("win.mention_on"), variable=self.mention_on,
-                        command=self.refresh_mention).pack(side="left")
+        self.mention_toggle = ttk.Checkbutton(options, text=t("win.mention_on"), variable=self.mention_on,
+                                              command=self.refresh_mention)
+        self.mention_toggle.pack(side="left")
         self.mention_sound = tk.BooleanVar(value=remembered.get("mention_sound", "1") == "1")
         self.mention_sound_box = ttk.Checkbutton(options, text=t("win.mention_sound"), variable=self.mention_sound)
         self.mention_sound_box.pack(side="left", padx=(16, 0))
@@ -431,10 +431,14 @@ class App:
                      foreground=C.warn_text).pack(side="left", padx=(0, 8))
         tk.Label(notice, text=t("win.tell_people"), background=C.warn_bg, foreground=C.warn_text,
                  font=(FONT, 10), anchor="w").pack(side="left", fill="x")
-        # Enabled once the model is loaded (and a translation model, if one is chosen).
+        ttk.Checkbutton(frame, text=t("win.live_transcription"), variable=self.live_transcription,
+                        command=self.refresh_recording_mode).grid(row=10, column=0, columnspan=2, sticky="w")
+        self.model_progress = ttk.Progressbar(frame, mode="indeterminate", length=200)
         self.start_button = ttk.Button(frame, text=t("win.start"), style="Huge.Accent.TButton",
                                        command=self.start, state="disabled")
-        self.start_button.grid(row=9, column=0, columnspan=2, sticky="w", pady=(14, 2), ipadx=40)
+        self.start_button.grid(row=13, column=0, columnspan=2, sticky="w", pady=(10, 2), ipadx=40)
+        self.model_note = ttk.Label(frame, wraplength=660)
+        self.live_setup_options = frame.grid_slaves(row=1) + frame.grid_slaves(row=4)
         return frame
 
     # --- home screen ------------------------------------------------------------------------------
@@ -578,6 +582,7 @@ class App:
 
     def show_home(self) -> None:
         self.screen = "home"
+        self.model_progress.stop()
         self.stop_probe()
         for widget in (self.back_bar, self.setup_frame, self.text_frame):
             widget.pack_forget()
@@ -590,23 +595,17 @@ class App:
         self.home_frame.pack_forget()
         self.back_bar.pack(side="left")
         self.setup_frame.pack(fill="x", padx=14, pady=(0, 8))
-        if self.model is None and not self.model_loading:
-            self.start_model_loading()
-        if self.model is not None:
-            self.status.configure(text=t("win.ready"), foreground=GREEN)
-        else:
-            self.status.configure(text=t("win.loading"), foreground=GREY)
+        self.refresh_recording_mode()
         self.start_probe()
-        self.root.after_idle(self.fit_height)
 
-    def fit_height(self) -> None:
-        """Makes the window tall enough for what it shows (the meeting settings grow with the
-        number of devices), never taller than the screen; a maximised window is left alone."""
+    def fit_height(self, *, compact: bool = False) -> None:
+        """Fit visible content, preserving the width and any maximised window."""
         if self.root.state() != "normal":
             return
         self.root.update_idletasks()
-        wanted = min(self.root.winfo_reqheight() + 10, self.root.winfo_screenheight() - 90)
-        if wanted > self.root.winfo_height():
+        wanted = max(self.root.minsize()[1], min(self.root.winfo_reqheight() + 10,
+                                                self.root.winfo_screenheight() - 90))
+        if compact or wanted > self.root.winfo_height():
             top = max(0, min(self.root.winfo_y(), self.root.winfo_screenheight() - wanted - 60))
             self.root.geometry(f"{self.root.winfo_width()}x{wanted}+{self.root.winfo_x()}+{top}")
 
@@ -758,8 +757,22 @@ class App:
                 note.configure(text=t("win.probe_computer"), foreground=GREY)
 
     def start_model_loading(self) -> None:
+        self.model_error = False
         self.model_loading = True
         threading.Thread(target=self.load_model, daemon=True).start()
+
+    def refresh_recording_mode(self) -> None:
+        enabled = self.live_transcription.get()
+        if enabled and self.model is None and not self.model_loading:
+            self.start_model_loading()
+        self.mention_toggle.configure(state="normal" if enabled else "disabled")
+        self.refresh_mention()
+        if not self.translation_loading:
+            self.set_translation_busy(False)
+        self.prepare_translation()
+        for widget in self.live_setup_options:
+            widget.grid() if enabled else widget.grid_remove()
+        self.fit_height(compact=not enabled)
 
     def toggle_advanced(self) -> None:
         self.advanced_visible = not self.advanced_visible
@@ -780,12 +793,17 @@ class App:
         source = self.languages[self.language.current()][0]
         target = self.targets[self.translate_to.current()][0]
         pair = (source, target)
-        if self.translation_loading and pair == self.translation_loading_pair:
+        if self.live_transcription.get() and self.translation_loading and pair == self.translation_loading_pair:
             return
         self.translation_prepare_id += 1
         request_id = self.translation_prepare_id
         self.translation_loading = False
         self.translation_loading_pair = None
+        if not self.live_transcription.get():
+            self.set_translation_busy(False)
+            self.translation_note.configure(text=t("win.record_only"), foreground=GREY)
+            self.refresh_start_button()
+            return
         if not target:
             self.translation_note.configure(text=t("win.translate_note"), foreground=GREY)
             self.refresh_start_button()
@@ -835,6 +853,8 @@ class App:
         state = "disabled" if busy else "readonly"
         for widget in (self.language, self.translate_to, self.microphone):
             widget.configure(state=state)
+        if not self.live_transcription.get():
+            self.translate_to.configure(state="disabled")
         for widget in self.speaker_buttons:
             widget.configure(state="disabled" if busy else "normal")
         if self.screens:
@@ -848,8 +868,26 @@ class App:
             self.translation_progress.pack_forget()
 
     def refresh_start_button(self) -> None:
-        enabled = self.model is not None and not self.translation_loading
-        self.start_button.configure(state="normal" if enabled else "disabled")
+        if self.screen != "live":
+            return
+        live_enabled = self.live_transcription.get()
+        waiting = live_enabled and self.model_loading
+        ready = not live_enabled or (self.model is not None and not self.translation_loading)
+        self.start_button.configure(state="normal" if ready else "disabled")
+        self.model_progress.stop()
+        self.model_progress.grid_remove()
+        self.model_note.grid_remove()
+        if waiting:
+            self.model_progress.grid(row=12, column=0, columnspan=2, sticky="w", pady=(6, 0))
+            self.model_progress.start(12)
+            self.model_note.configure(text=t("win.model_wait"), foreground=C.text)
+            self.model_note.grid(row=11, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        elif live_enabled and self.model_error:
+            self.model_note.configure(text=t("win.model_wait_failed"), foreground=RED)
+            self.model_note.grid(row=11, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        key = "win.ready" if ready else "win.model_failed" if self.model_error else (
+            "win.loading" if waiting else "win.translate_loading")
+        self.status.configure(text=t(key), foreground=GREEN if ready else RED if self.model_error else GREY)
 
     @staticmethod
     def load_ui_settings(section: str = "live") -> dict:
@@ -886,6 +924,7 @@ class App:
                 "folder": self.folder_var.get().strip(),
                 "screen": str(self.screen_choice.current()) if self.screens else "",
                 "video": "1" if self.video_on.get() else "0",
+                "live_transcription": "1" if self.live_transcription.get() else "0",
                 "mention": "1" if self.mention_on.get() else "0",
                 "mention_names": self.mention_names.get().strip(),
                 "mention_sound": "1" if self.mention_sound.get() else "0",
@@ -893,7 +932,7 @@ class App:
 
     def refresh_mention(self) -> None:
         """The name field and the sound option only while the mention check is on."""
-        state = "normal" if self.mention_on.get() else "disabled"
+        state = "normal" if self.live_transcription.get() and self.mention_on.get() else "disabled"
         self.mention_names.configure(state=state)
         self.mention_sound_box.configure(state=state)
         self.mention_mic_box.configure(state=state)
@@ -949,6 +988,7 @@ class App:
             frame, background=C.warn_bg, foreground=C.warn_text, font=(FONT, 10), justify="left",
             anchor="w", padx=10, pady=6, wraplength=820,
             text=t("win.mic_warning"))
+        self.recording_note = ttk.Label(frame, style="Note.TLabel", wraplength=690, justify="left")
         return frame
 
     def build_text(self) -> ttk.Frame:
@@ -983,7 +1023,7 @@ class App:
         # Shown immediately after Stop. Final Whisper chunks and a queued translation can take
         # tens of seconds, so a small status in the title bar is too easy to miss.
         self.stopping_overlay = tk.Frame(
-            frame, background=C.warn_bg, highlightbackground=C.warn_border,
+            self.root, background=C.warn_bg, highlightbackground=C.warn_border,
             highlightthickness=1, padx=28, pady=22)
         tk.Label(
             self.stopping_overlay, text=t("win.stopping"), background=C.warn_bg,
@@ -1085,7 +1125,7 @@ class App:
         frame = ttk.Frame(self.root)
         self.stop_button = ttk.Button(frame, text=t("win.stop"), style="Big.TButton", command=self.stop)
         self.stop_button.pack(side="left")
-        if screenshots.SUPPORTED:
+        if self.screens or sys.platform == "darwin":
             self.shot_button = ttk.Button(frame, text=t("win.shot"), command=self.take_screenshot)
             self.shot_button.pack(side="left", padx=(12, 0))
             self.shot_note = ttk.Label(frame, text="", style="Note.TLabel")
@@ -1096,9 +1136,12 @@ class App:
         self.video_note = ttk.Label(frame, text="", style="Note.TLabel")
         self.video_note.pack(side="left", padx=(6, 0))
         ttk.Button(frame, text=t("win.open_folder"), command=self.open_folder).pack(side="left", padx=(12, 0))
-        ttk.Button(frame, text=t("win.copy"), command=self.copy_text).pack(side="left", padx=(6, 0))
-        ttk.Button(frame, text="A+", width=3, style="Toolbutton", command=lambda: self.change_size(1)).pack(side="right")
-        ttk.Button(frame, text="A−", width=3, style="Toolbutton", command=lambda: self.change_size(-1)).pack(side="right", padx=(0, 4))
+        self.text_controls = ttk.Frame(frame)
+        ttk.Button(self.text_controls, text=t("win.copy"), command=self.copy_text).pack(side="left", padx=(6, 0))
+        ttk.Button(self.text_controls, text="A+", width=3, style="Toolbutton",
+                   command=lambda: self.change_size(1)).pack(side="right")
+        ttk.Button(self.text_controls, text="A−", width=3, style="Toolbutton",
+                   command=lambda: self.change_size(-1)).pack(side="right", padx=(0, 4))
         self.translation_view_button = ttk.Button(frame, command=self.toggle_translation_column)
         return frame
 
@@ -1140,6 +1183,9 @@ class App:
     # --- recording --------------------------------------------------------------------------------
 
     def start(self) -> None:
+        live_enabled = self.live_transcription.get()
+        if live_enabled and (self.model is None or self.translation_loading):
+            return
         microphone = self.chosen_microphone()
         speakers = [speaker for speaker, var in self.speakers if var.get()]
         if microphone is None and not speakers:
@@ -1152,12 +1198,13 @@ class App:
         if entered_folder:
             self.base_folder = os.path.abspath(os.path.expanduser(entered_folder))
         self.save_ui_settings(self.chosen_settings())
-        if self.mention_on.get() and not mentions.names_from(self.mention_names.get()):
+        mention_enabled = live_enabled and self.mention_on.get()
+        if mention_enabled and not mentions.names_from(self.mention_names.get()):
             messagebox.showwarning(t("win.mention_label"), t("win.mention_empty"))
             self.mention_names.focus_set()
             self.start_probe()
             return
-        self.mention = mentions.Matcher(self.mention_names.get() if self.mention_on.get() else "")
+        self.mention = mentions.Matcher(self.mention_names.get() if mention_enabled else "")
         self.mention_list = []  # (seconds, label, paragraph) of each mention, for mentions.txt
         self.mention_alerted = -1000.0  # when the last alert was given (time.monotonic)
         self.mention_shown = -1  # the mention the counter jumped to last
@@ -1172,7 +1219,7 @@ class App:
             number += 1
         try:
             self.session = live.LiveSession(
-                self.model, folder, language, hotwords, microphone, speakers,
+                self.model if live_enabled else None, folder, language, hotwords, microphone, speakers,
                 on_final=lambda start, end, label, text: self.events.put(("final", (start, end, label, text))),
                 on_draft=lambda label, text: self.events.put(("draft", (label, text))),
                 on_levels=self.set_levels,
@@ -1191,7 +1238,12 @@ class App:
         self.meters_frame.pack(fill="x", padx=14, pady=(0, 6))
         # Packed from the bottom first, so the buttons stay visible however long the text is.
         self.controls_frame.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
-        self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        if live_enabled:
+            self.text_controls.pack(side="left", fill="x", expand=True)
+            self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        else:
+            self.root.minsize(720, 1)
+            self.fit_height(compact=True)
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.mark_set("draft", "end-1c")
@@ -1202,6 +1254,8 @@ class App:
         self.folder = folder
         if self.video_on.get() and screen_video.supported():
             self.start_video()
+        if not live_enabled:
+            return
         target, name = self.targets[self.translate_to.current()]
         if target and not translator.translatable(language):
             target = None
@@ -1257,9 +1311,11 @@ class App:
         seconds = self.session.seconds
         path = screenshots.new_path(self.folder, seconds)
         open(path + ".partial", "wb").close()  # reserves the name until the PNG is written
-        rect = self.screens[self.screen_choice.current()][1]
-        hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
-        hide = screenshots.overlaps(rect, screenshots.window_rect(hwnd))
+        rect, hide = None, True
+        if self.screens:
+            rect = self.screens[self.screen_choice.current()][1]
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            hide = screenshots.overlaps(rect, screenshots.window_rect(hwnd))
         self.shot_button.configure(state="disabled")
         if hide:
             self.root.withdraw()
@@ -1267,20 +1323,27 @@ class App:
 
     def capture_screen(self, rect, path: str, seconds: float, hidden: bool) -> None:
         try:
-            pixels = screenshots.capture(rect)
+            if rect is None:
+                subprocess.run(["/usr/sbin/screencapture", "-x", "-m", "-t", "png", path + ".partial"],
+                               check=True, timeout=5, capture_output=True, text=True)
+                if not os.path.getsize(path + ".partial"):
+                    raise OSError(t("win.shot_permission"))
+                os.replace(path + ".partial", path)
+            else:
+                pixels = screenshots.capture(rect)
+                saver = threading.Thread(target=screenshots.save_png, args=(pixels, path), daemon=True)
+                saver.start()
+                self.shot_savers.append(saver)
         except Exception as error:
-            pixels = None
-            os.remove(path + ".partial")
-            self.add_info(t("win.shot_failed", error=error))
+            if os.path.exists(path + ".partial"):
+                os.remove(path + ".partial")
+            self.root.after_idle(lambda failure=error: messagebox.showwarning(
+                t("win.shot"), t("win.shot_failed", error=failure), parent=self.root))
+            return
         finally:
             if hidden:
                 self.root.deiconify()
             self.shot_button.configure(state="normal")
-        if pixels is None:
-            return
-        saver = threading.Thread(target=screenshots.save_png, args=(pixels, path), daemon=True)
-        saver.start()
-        self.shot_savers.append(saver)
         self.shot_count += 1
         self.shot_note.configure(text=t("win.shots_count", n=self.shot_count))
         self.pending_shots.append((seconds, path))
@@ -1307,7 +1370,13 @@ class App:
         for recorder in self.videos:
             recorder.stop()
         self.status.configure(text=t("win.stopping"), foreground=GREY)
-        self.stopping_overlay.place(relx=0.5, rely=0.5, anchor="center")
+        if not self.live_transcription.get():
+            self.stop_stage_phrases.configure(text=t("win.stage_save_recording"))
+        if self.live_transcription.get():
+            self.stopping_overlay.place(in_=self.text_frame, relx=0.5, rely=0.5, anchor="center")
+        else:
+            self.stopping_overlay.pack(fill="x", padx=14, pady=(4, 8))
+            self.fit_height(compact=True)
         self.stopping_overlay.lift()
         if self.live_translator:
             self.stop_stage_translation.pack(fill="x", pady=2, before=self.stopping_progress)
@@ -1332,7 +1401,7 @@ class App:
                 self.finish_video()
             for saver in self.shot_savers:
                 saver.join()
-            if self.shot_savers:
+            if self.shot_count and self.live_transcription.get():
                 folder = os.path.dirname(self.session.txt_path)
                 screenshots.write_markdown_for(
                     [self.session.txt_path] + [os.path.join(folder, f"meeting.live.{code}.txt")
@@ -1533,11 +1602,19 @@ class App:
             self.mic_warning.grid(row=2, column=0, columnspan=3, sticky="we", pady=(4, 2))
         else:
             self.mic_warning.grid_remove()
+        if not self.live_transcription.get():
+            self.fit_height(compact=True)
+            return
         self.root.update_idletasks()  # the text area changes height; keep following the end
         if follow:
             self.text.see("end")
 
     def add_info(self, message: str) -> None:
+        if self.screen == "recording" and not self.live_transcription.get():
+            self.recording_note.configure(text=message)
+            self.recording_note.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+            self.fit_height(compact=True)
+            return
         self.append_final(f"\n({message})\n", ("info",))
         self.render_drafts()
 
@@ -1565,7 +1642,10 @@ class App:
             return
         self.stopping_progress.stop()
         self.stopping_overlay.place_forget()
+        self.stopping_overlay.pack_forget()
         file_mode = self.files is not None
+        compact = not file_mode and not self.live_transcription.get()
+        self.root.minsize(720, 520)
         media = [path for path in self.files if os.path.isfile(path) and not path.lower().endswith(".txt")] if file_mode else []
         self.screen = "results"
         self.home_frame.pack_forget()
@@ -1604,7 +1684,7 @@ class App:
         # Room for the options, the progress and some lines of the processing log below them.
         screen_height = self.root.winfo_screenheight()
         wanted = min(screen_height - 90, 1000)
-        if self.root.winfo_height() < wanted and self.root.state() == "normal":
+        if not compact and self.root.winfo_height() < wanted and self.root.state() == "normal":
             top = max(0, min(self.root.winfo_y(), screen_height - wanted - 60))
             self.root.geometry(f"{max(self.root.winfo_width(), 900)}x{wanted}+{self.root.winfo_x()}+{top}")
         self.after_frame = frame
@@ -1626,7 +1706,7 @@ class App:
         # The processing log, under "Details": shown on request and when something failed.
         self.log_frame, self.log_text = self.text_column(self.root)
         self.log_text.configure(font=(FONT, 9), foreground=C.text, height=10, state="disabled")
-        if not file_mode:  # the meeting's own text; a recording from elsewhere has none to show
+        if not file_mode and not compact:
             self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
         if file_mode:
             line = ttk.Frame(frame)
@@ -1641,7 +1721,9 @@ class App:
                 line, text=t("win.change_files"), command=lambda: self.open_files(self.ask_files()))
             self.change_files_button.pack(side="right", anchor="n")
         else:
-            ttk.Label(frame, text=t("win.live_saved", path=self.session.txt_path), style="Note.TLabel",
+            saved_message = (t("win.live_saved", path=self.session.txt_path) if self.live_transcription.get()
+                             else t("win.recording_saved", path=self.session.wav_path))
+            ttk.Label(frame, text=saved_message, style="Note.TLabel",
                       wraplength=760).grid(row=0, column=0, columnspan=3, sticky="w")
         ttk.Label(frame, text=t("win.files_intro") if file_mode else t("win.after_intro"),
                   wraplength=760).grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 10))
@@ -1659,7 +1741,7 @@ class App:
         self.delete_sound = tk.BooleanVar(value=False)
         self.redo_box = ttk.Checkbutton(frame, text=t("win.redo"), variable=self.redo, command=self.refresh_after)
         self.file_language = None
-        if not file_mode:
+        if not file_mode and self.live_transcription.get():
             self.redo_box.grid(row=3, column=0, columnspan=3, sticky="w", pady=2)
         elif media:
             # A recording is always transcribed; only its language is asked (as at the start).
@@ -1672,7 +1754,7 @@ class App:
             # recording from elsewhere, and a wrong one makes Whisper translate instead.
             self.file_language.current(0)
             self.file_language.pack(side="left", padx=6)
-        else:
+        elif file_mode:
             ttk.Label(frame, text=t("win.transcripts_only"), style="Note.TLabel", wraplength=760).grid(
                 row=3, column=0, columnspan=3, sticky="w", pady=2)
         call = len(self.session.streams) >= 2 if hasattr(self.session, "streams") else False
@@ -1800,6 +1882,8 @@ class App:
         self.steps = []
         self.refresh_export()
         self.search_ai()
+        if compact:
+            self.fit_height(compact=True)
 
     def search_ai(self) -> None:
         """Looks for installed and logged-in AIs in the background (also "Search again")."""
@@ -2441,17 +2525,18 @@ class App:
                         live.release_whisper(data[0])
                         continue  # a recording was chosen meanwhile; its processing loads its own
                     self.model, self.hotwords, note = data
-                    if self.screen == "live":  # the home screen has no use for it
-                        self.status.configure(text=t("win.ready"), foreground=GREEN)
                     self.refresh_start_button()
                     self.interface.configure(state="readonly")
-                    self.prepare_translation()
+                    if self.screen == "live":
+                        self.prepare_translation()
                 elif kind == "model_failed":
                     self.model_loading = False
                     if self.files is not None:
                         continue
-                    self.status.configure(text=t("win.model_failed"), foreground=RED)
-                    messagebox.showerror(t("win.error"), t("win.model_failed_text", error=data, setup=tool.SETUP_HINT))
+                    self.model_error = True
+                    self.refresh_start_button()
+                    if self.screen == "live" and self.live_transcription.get():
+                        messagebox.showerror(t("win.error"), t("win.model_failed_text", error=data, setup=tool.SETUP_HINT))
                 elif kind == "final":
                     self.add_final(*data)
                 elif kind == "draft":
@@ -2472,8 +2557,9 @@ class App:
                         self.video_button.configure(text=t("win.video_start"))
                     self.add_info(t("win.video_failed", error=data))
                 elif kind == "stopping_stage":
+                    phrases_label = "win.stage_phrases" if self.live_transcription.get() else "win.stage_save_recording"
                     if data == "video":
-                        for label, key in ((self.stop_stage_phrases, "win.stage_phrases"),
+                        for label, key in ((self.stop_stage_phrases, phrases_label),
                                            (self.stop_stage_translation, "win.stage_translation")):
                             label.configure(text="✓  " + t(key), foreground=GREEN, font=(FONT, 11))
                         self.stop_stage_video.configure(
@@ -2487,6 +2573,9 @@ class App:
                 elif kind == "stop_failed":
                     self.stopping_progress.stop()
                     self.stopping_overlay.place_forget()
+                    self.stopping_overlay.pack_forget()
+                    if not self.live_transcription.get():
+                        self.fit_height(compact=True)
                     self.status.configure(text=t("win.error"), foreground=RED)
                     messagebox.showerror(t("win.error"), t("win.stop_failed", error=data))
                 elif kind == "ai_setup_card":

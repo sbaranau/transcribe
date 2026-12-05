@@ -273,6 +273,7 @@ class LiveSession:
     def __init__(self, model, folder: str, language: str | None, hotwords: str | None,
                  microphone, speakers: list, on_final=None, on_draft=None, on_levels=None,
                  on_info=None, on_mic_silent=None, streams: tuple[str, ...] | None = None):
+        # A session without a model records audio without scheduling transcription.
         self.model, self.folder, self.hotwords = model, folder, hotwords
         self.multilingual = language == tool.MULTILINGUAL
         self.language = None if self.multilingual else language
@@ -302,7 +303,7 @@ class LiveSession:
         # one stream is recorded (a meeting in a room).
         self.voice_stream = "computer" if "computer" in self.streams else next(iter(self.streams), None)
         self.voices = None
-        if self.voice_stream and os.path.isfile(tool.EMBEDDING_MODEL):
+        if self.model is not None and self.voice_stream and os.path.isfile(tool.EMBEDDING_MODEL):
             try:
                 self.voices = OnlineVoices()
             except Exception as error:  # without voices the labels are per stream only
@@ -338,16 +339,17 @@ class LiveSession:
 
     def open_outputs(self) -> None:
         os.makedirs(self.folder, exist_ok=True)
-        self.txt_file = open(self.txt_path, "w", encoding="utf-8")
-        self.paragraphs = tool.ParagraphWriter(self.txt_file)
         self.wav = wave.open(self.wav_path, "wb")
         # A call: left the microphone after the gain, right the computer sound (the full processing
         # tells your words by these channels). One stream only (a room): mono.
         self.wav.setnchannels(2 if len(self.streams) >= 2 else 1)
         self.wav.setsampwidth(2)
         self.wav.setframerate(RATE)
-        self.worker = threading.Thread(target=self.work_loop, daemon=True)
-        self.worker.start()
+        if self.model is not None:
+            self.txt_file = open(self.txt_path, "w", encoding="utf-8")
+            self.paragraphs = tool.ParagraphWriter(self.txt_file)
+            self.worker = threading.Thread(target=self.work_loop, daemon=True)
+            self.worker.start()
 
     def start(self) -> None:
         if not self.sources:
@@ -369,6 +371,9 @@ class LiveSession:
 
     def finish(self) -> None:
         """Hands over what is left of every stream, waits for the text, closes the files."""
+        self.wav.close()
+        if self.model is None:
+            return
         for stream in self.streams.values():
             with self.lock:
                 rest = np.concatenate(stream.pending) if stream.pending else np.zeros(0, np.float32)
@@ -379,7 +384,6 @@ class LiveSession:
         self.write_ready(final=True)
         self.paragraphs.flush()
         self.txt_file.close()
-        self.wav.close()
 
     # --- recording ----------------------------------------------------------------------------
 
@@ -437,6 +441,8 @@ class LiveSession:
             frames = left if "mic" in self.streams else right
         self.wav.writeframes((frames * 32767).astype(np.int16).tobytes())
         self.recorded += length
+        if self.model is None:
+            return
         if microphone is not None and "mic" in self.streams:
             self.add_sound(self.streams["mic"], microphone.astype(np.float32))
         if computer is not None and "computer" in self.streams:
