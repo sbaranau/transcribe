@@ -1,5 +1,5 @@
 """The look of the window: the Sun Valley ttk theme (sv-ttk, Windows 11 Fluent style, also used
-on macOS and Linux) in light or dark, as the system is set, and one palette that every coloured
+on macOS) in light or dark, as the system is set, and one palette that every coloured
 widget of live_gui takes its colours from. Plain tk widgets (labels, frames, text fields) get the
 palette's defaults through Tk's option database, so they follow the theme without each one
 naming its colours.

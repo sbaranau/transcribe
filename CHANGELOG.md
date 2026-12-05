@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.42 — 2026-12-05
+
+- Live transcription on Apple Silicon uses MLX Whisper for drafts and final meeting fragments.
+  Windows uses Faster Whisper with NVIDIA CUDA or CPU fallback.
+- Drafts retain the two-second update interval and can run while final fragments are queued.
+  Silence at the end of a fragment no longer triggers another draft of the same words.
+- Recent results open the saved transcript in an application window.
+- The transcript follows new text while you are at the end, and live setup tracks the system
+  microphone until you choose another one. Confirmation dialogs use the interface language.
+- Meeting summaries open as HTML.
+- Windows and macOS are the supported platforms. Linux installation and launch scripts were removed.
+
 ## v1.41 — 2026-12-03
 
 - Translation from Polish and French into English, German and Russian (into German and Russian

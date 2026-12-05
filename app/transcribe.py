@@ -133,14 +133,12 @@ SPEAKER_LABELS = {"ru": "Говорящий", "uk": "Мовець", "de": "Sprec
 
 
 # What to run when something installed by the setup is missing.
-SETUP_HINT = (r"windows\setup.cmd" if os.name == "nt" else
-              "macos/setup.command" if sys.platform == "darwin" else "linux/setup.sh")
+SETUP_HINT = r"windows\setup.cmd" if os.name == "nt" else "macos/setup.command"
 
 
 def add_cuda_dll_dirs() -> None:
     """Make the NVIDIA DLLs (cuBLAS, cuDNN) visible on Windows: pip-installed in a checkout,
-    downloaded on first start in the packaged application (cuda_runtime.py). On Linux,
-    linux/transcribe.sh puts their lib folders on LD_LIBRARY_PATH before Python starts."""
+    downloaded on first start in the packaged application (cuda_runtime.py)."""
     if os.name != "nt":
         return
     import cuda_runtime
@@ -155,8 +153,7 @@ def open_path(path: str) -> None:
         os.startfile(path)
     else:
         import subprocess
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        subprocess.Popen([opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def format_clock(seconds: float) -> str:
@@ -1003,6 +1000,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="overwrite existing results (by default a recording whose .txt exists "
                              "is not transcribed again, and an existing summary is kept)")
     args = parser.parse_args(argv)
+    if os.name != "nt" and sys.platform != "darwin":
+        print("Live Transcription supports Windows and macOS.", file=sys.stderr)
+        return 3
     args.ai_engine = args.ai_location = None
     if args.ui_language:
         ui_text.set_language(args.ui_language)
@@ -1068,7 +1068,7 @@ def main(argv: list[str] | None = None) -> int:
 
     failures = 0
     model = None
-    device = "cpu" if args.cpu else "cuda"
+    device = "cpu" if args.cpu or sys.platform == "darwin" else "cuda"
     if media:
         if os.path.isdir(args.model):
             os.environ["HF_HUB_OFFLINE"] = "1"

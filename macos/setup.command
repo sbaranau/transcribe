@@ -38,7 +38,11 @@ PY="$(find "$APP/python" -type f -path '*/bin/python3.12' -perm -111 | head -n 1
 
 echo "[2/3] Virtual environment and packages"
 uv venv "$APP/venv" --python "$PY" --clear
-uv pip install --python "$APP/venv/bin/python" --only-binary ':all:' -r "$APP/requirements.txt"
+REQUIREMENTS=(-r "$APP/requirements.txt")
+if [ "$(uname -m)" = "arm64" ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
+    REQUIREMENTS+=(-r "$APP/requirements-macos-mlx.txt")
+fi
+uv pip install --python "$APP/venv/bin/python" --only-binary ':all:' "${REQUIREMENTS[@]}"
 "$APP/venv/bin/python" -c 'import tkinter' || {
     echo "This Python build has no tkinter support, which the live window needs." >&2
     exit 1

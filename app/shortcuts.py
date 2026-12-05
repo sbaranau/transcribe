@@ -5,15 +5,10 @@ Windows (a .cmd file itself cannot have an icon of its own):
     shortcuts.py sendto-add       the "Transcribe" entry in the Explorer Send To menu
     shortcuts.py sendto-remove    removes it (also the entries of older versions)
     shortcuts.py sendto-status
-Linux (called by linux/menu.sh):
-    shortcuts.py menu-add         entries in the applications menu, the first also under Open With
-    shortcuts.py menu-remove
-    shortcuts.py menu-status
-
 Shortcuts and entries hold absolute paths, so they are made on each computer and are not in
 git; after moving the tool folder, run the setup again. Files can be dragged onto the
-"Transcribe a recording" shortcut; it opens the window for them (transcribe-recording.cmd /
-.sh). drop-files-here.cmd / .sh keep the console questions. When the interface language
+"Transcribe a recording" shortcut; it opens the window for them (transcribe-recording.cmd).
+drop-files-here.cmd keeps the console questions. When the interface language
 changes, the existing ones are renamed (rename_existing); the ones of other languages are
 removed, so there is never a second set.
 """
@@ -27,7 +22,6 @@ import ui_text
 APP = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(APP)
 WINDOWS = os.path.join(ROOT, "windows")
-LINUX = os.path.join(ROOT, "linux")
 ICONS = os.path.join(APP, "icons")
 # Name key -> (script in windows\, icon, window style: 1 normal, 7 minimized).
 FOLDER_SHORTCUTS = {
@@ -39,15 +33,6 @@ FOLDER_SHORTCUTS = {
 SENDTO_SHORTCUTS = {"link.sendto": ("transcribe-recording.cmd", "transcribe.ico", 7)}
 # Send To entries made by older versions; removed by sendto-add and sendto-remove.
 OLD_SENDTO = ["Расшифровать (текст)", "Расшифровать (текст и выжимка)"]
-# Linux: file name -> (name key, command in linux/, icon, in a terminal, file types).
-MEDIA_TYPES = ("audio/mpeg;audio/mp4;audio/x-m4a;audio/wav;audio/x-wav;audio/ogg;audio/flac;audio/webm;"
-               "audio/aac;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;")
-MENU_ENTRIES = {
-    "transcribe-recording": ("link.transcribe", "transcribe-recording.sh", "%F", "transcribe", False, MEDIA_TYPES),
-    "transcribe-live": ("link.live", "live-transcribe.sh", "", "live", False, ""),
-    "transcribe-setup": ("link.setup_menu", "setup.sh", "", "setup", True, ""),
-}
-
 # Creates one shortcut; the paths come in through environment variables, so no quoting of user
 # paths inside the PowerShell code is needed.
 CREATE_SHORTCUT_PS = """
@@ -140,62 +125,6 @@ def sendto_status() -> int:
     return 0
 
 
-# --- Linux -----------------------------------------------------------------------------------
-
-def menu_dir() -> str:
-    data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(data, "applications")
-
-
-def exec_argument(path: str) -> str:
-    """A path as a quoted argument of the Exec key (Desktop Entry spec: \\ " ` $ escaped inside
-    the quotes, then backslashes escaped again as for any string value; % doubled)."""
-    quoted = "".join("\\" + c if c in '\\"`$' else c for c in path).replace("%", "%%")
-    return '"' + quoted.replace("\\", "\\\\") + '"'
-
-
-def menu_add() -> int:
-    os.makedirs(menu_dir(), exist_ok=True)
-    for file, (key, script, field, icon, terminal, types) in MENU_ENTRIES.items():
-        lines = ["[Desktop Entry]", "Type=Application", f"Name={ui_text.t(key)}",
-                 "Comment=Meeting transcription",
-                 f"Exec={exec_argument(os.path.join(LINUX, script))}" + (f" {field}" if field else ""),
-                 f"Icon={os.path.join(ICONS, icon + '.png')}", f"Terminal={'true' if terminal else 'false'}",
-                 "Categories=AudioVideo;Utility;"] + ([f"MimeType={types}"] if types else [])
-        with open(os.path.join(menu_dir(), file + ".desktop"), "w", encoding="utf-8") as out:
-            out.write("\n".join(lines) + "\n")
-        print(f"Added to the menu: {ui_text.t(key)}")
-    update_menu_database()
-    return 0
-
-
-def menu_present() -> list[str]:
-    return [file for file in MENU_ENTRIES if os.path.isfile(os.path.join(menu_dir(), file + ".desktop"))]
-
-
-def menu_remove() -> int:
-    for file in menu_present():
-        os.remove(os.path.join(menu_dir(), file + ".desktop"))
-        print(f"Removed from the menu: {ui_text.t(MENU_ENTRIES[file][0])}")
-    update_menu_database()
-    return 0
-
-
-def menu_status() -> int:
-    present = [ui_text.t(MENU_ENTRIES[file][0]) for file in menu_present()]
-    print("In the applications menu: " + (", ".join(present) if present else "no"))
-    return 0
-
-
-def update_menu_database() -> None:
-    try:  # lets file managers see the Open With entry at once; optional
-        subprocess.run(["update-desktop-database", menu_dir()], capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        pass
-
-
-# --- both ------------------------------------------------------------------------------------
-
 def rename_existing() -> None:
     """After a change of the interface language: makes the existing shortcuts and entries again
     under the new names. Ones that were never made are not added."""
@@ -205,14 +134,11 @@ def rename_existing() -> None:
             folder()
         if sendto_present():
             sendto_add()
-    elif menu_present():
-        menu_add()
 
 
 def main() -> int:
     actions = {"folder": folder, "sendto-add": sendto_add, "sendto-remove": sendto_remove,
-               "sendto-status": sendto_status, "menu-add": menu_add, "menu-remove": menu_remove,
-               "menu-status": menu_status}
+               "sendto-status": sendto_status}
     if len(sys.argv) != 2 or sys.argv[1] not in actions:
         print("Usage: shortcuts.py " + " | ".join(actions), file=sys.stderr)
         return 2

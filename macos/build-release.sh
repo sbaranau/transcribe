@@ -39,8 +39,10 @@ PY="$(find "$RESOURCES/python" -type f -path '*/bin/python3.12' -perm -111 | hea
 [ -n "$PY" ] || { echo "Bundled Python was not created." >&2; exit 1; }
 uv venv --relocatable "$RESOURCES/venv" --python "$PY"
 VENV_PY="$RESOURCES/venv/bin/python"
-uv pip install --python "$VENV_PY" --only-binary ':all:' -r "$ROOT/app/requirements.txt"
-"$VENV_PY" -c 'import tkinter, faster_whisper, sherpa_onnx, soundcard, onnxruntime, tokenizers'
+MACOSX_DEPLOYMENT_TARGET=14.0 uv pip install --python "$VENV_PY" --only-binary ':all:' \
+    --python-platform aarch64-apple-darwin \
+    -r "$ROOT/app/requirements.txt" -r "$ROOT/app/requirements-macos-mlx.txt"
+"$VENV_PY" -c 'import tkinter, faster_whisper, sherpa_onnx, soundcard, onnxruntime, tokenizers, mlx_whisper'
 # uv keeps convenience links to the build path. Absolute links are not allowed in a signed app
 # bundle and would also break after the user drags it to Applications.
 find "$RESOURCES/python" -maxdepth 1 -type l -delete

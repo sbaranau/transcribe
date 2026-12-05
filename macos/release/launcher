@@ -21,4 +21,4 @@ export PYTHONUTF8=1
 # installation instructions so Claude Code and Codex are visible to the application.
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-exec "$PY" "$RESOURCES/app/bootstrap.py" --live --cpu >>"$LOG" 2>&1
+exec "$PY" "$RESOURCES/app/bootstrap.py" --live >>"$LOG" 2>&1

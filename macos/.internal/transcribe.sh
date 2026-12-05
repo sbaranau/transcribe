@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Internal macOS entry point. Whisper runs on the CPU because CUDA is unavailable on Macs.
+# Internal macOS entry point for live meetings and recorded files.
 set -euo pipefail
 INTERNAL="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MACOS="$(cd "$INTERNAL/.." && pwd)"
@@ -17,4 +17,4 @@ if [ $# -eq 0 ]; then
     exit 2
 fi
 
-exec "$PY" "$ROOT/app/transcribe.py" "$@" --cpu
+exec "$PY" "$ROOT/app/transcribe.py" "$@"

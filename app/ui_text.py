@@ -555,6 +555,9 @@ TEXTS = {
     "home.recent": ("RECENT RESULTS", "LETZTE ERGEBNISSE", "НЕДАВНИЕ РЕЗУЛЬТАТЫ"),
     "home.kind_live": ("meeting", "Besprechung", "встреча"),
     "home.kind_file": ("recording", "Aufnahme", "запись"),
+    "home.transcript_missing": ("The transcript file could not be found.",
+                                "Die Transkriptdatei wurde nicht gefunden.",
+                                "Файл расшифровки не найден."),
     "win.back": ("←  Back", "←  Zurück", "←  Назад"),
     "win.pick_title": ("Choose recordings to transcribe", "Aufnahmen zum Transkribieren wählen",
                        "Выберите записи для расшифровки"),
@@ -686,9 +689,6 @@ TEXTS = {
     "link.transcribe": ("Transcribe a recording", "Aufnahme transkribieren", "Расшифровать запись"),
     "link.live": ("Live meeting transcription", "Besprechung live transkribieren", "Расшифровка встречи на лету"),
     "link.setup": ("Setup and update", "Installation und Update", "Установка и обновление"),
-    "link.setup_menu": ("Transcription: setup and update", "Transkription: Installation und Update",
-                        "Расшифровка: установка и обновление"),
-    "link.sendto": ("Transcribe", "Transkribieren", "Расшифровать"),
 }
 
 

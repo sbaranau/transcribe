@@ -9,6 +9,10 @@ idea, task and date.
 - **Transcript**: runs locally with Whisper (`faster-whisper`, model `large-v3-turbo`) on the
   NVIDIA GPU, or on the CPU if no GPU is available. Nothing leaves the machine. A 3-hour
   recording takes about 10 minutes on the GPU.
+- **Live on Apple Silicon**: macOS 14 and later use MLX Whisper for drafts and live final
+  fragments with the default model. The first live launch downloads its 1.6 GB checkpoint.
+  Custom models, multilingual mode with automatic language switching, and `--cpu` use
+  CTranslate2. Full processing of the recording uses the file transcription pipeline.
 - **Speakers** (optional): voice separation with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
   (pyannote segmentation 3.0 + NVIDIA NeMo TitaNet-small embeddings) on the CPU, in parallel
   with Whisper, labels paragraphs "Speaker 1", "Speaker 2", ... (in the meeting's language).
@@ -34,7 +38,7 @@ transcript.
 
 ## Install and update
 
-Windows 10/11, macOS, or Linux (see "macOS and Linux" below), and `git` (`winget install --id Git.Git` on
+Windows 10/11 or macOS, and `git` (`winget install --id Git.Git` on
 Windows). [`uv`](https://docs.astral.sh/uv/) is installed by `windows\setup.cmd` with
 `winget install --id astral-sh.uv` when it is missing (winget may ask you to accept its
 agreements; the script accepts nothing for you):
@@ -76,7 +80,7 @@ whether an AI should check the text (only with speakers), whether to make a summ
 either is wanted, which of the AI tools found on the computer to use.
 
 If no AI is found, it offers to skip the check and summary (the transcript is made anyway) or to enter
-the path to `claude.exe` / `codex.cmd` (`claude` / `codex` on Linux; or their folder) or the address of a local model server.
+the path to `claude.exe` / `codex.cmd` (or their folder) or the address of a local model server.
 A working path is stored in `app\ai.local.ini` (not in git) and found again next time; delete the
 file to search afresh.
 
@@ -84,12 +88,11 @@ file to search afresh.
 recording; see "Live mode" below.
 
 **Interface language**: English, German or Russian (`app\ui_text.py`, one table of about 130 texts):
-the live window, the console questions, and the names of the shortcuts, the Send To entry and the
-Linux menu entries ("Transcribe a recording" / "Aufnahme transkribieren" / "Расшифровать запись",
-...). It is, in this order: `--ui-language en|de|ru` (remembered), the last choice
+the live window, the console questions, and the names of the Windows shortcuts and Send To entry.
+It is, in this order: `--ui-language en|de|ru` (remembered), the last choice
 (`app\ui.local.ini`, `[ui] language`), the language of shortcuts already in the tool folder (so an
 installation from before 2026-11-13 stays Russian on an English Windows), the system's display
-language (`GetUserDefaultUILanguage` on Windows, `LC_ALL` / `LC_MESSAGES` / `LANG` on Linux), else
+language, else
 English. The window has a selector at the top right before the recording starts; a change rebuilds
 the window around the already loaded model. Any change renames the existing shortcuts and entries
 (`shortcuts.rename_existing`), so there is never a second set. The transcript, the speaker labels
@@ -101,8 +104,7 @@ To, "Расшифровать", with the same icon). `windows\setup.cmd` asks wh
 `windows\send-to-menu.cmd add|remove|status` changes it later. Only the tool's own shortcut in
 the user's SendTo folder is touched.
 
-From a terminal, for options the questions do not cover or for many files without questions
-(`linux/transcribe.sh` takes the same options; the translation is not yet tested on Linux):
+From a terminal, for options the questions do not cover or for many files without questions:
 
 ```
 C:\bin\transcribe\windows\transcribe.cmd "meeting.mp4" --language ru
@@ -119,13 +121,13 @@ number is known), `--ask`, `--check`, `--summary`, `--translate en|de|ru`,
 `--terms FILE`, `--no-terms`, `--no-filter`, `--out-dir DIR`, `--cpu`, `--model`,
 `--ui-language en|de|ru`, `--force`.
 
-## macOS and Linux
+## macOS
 
 On macOS, run `macos/setup.command`. It installs a private Python 3.12, the pinned packages and
 the models under `app/`, just like the other installers. Afterwards, double-click
 `macos/Transcribe recording.command` and drop a recording into its Terminal window, or use
-`macos/Live transcription.command`. Apple computers use CPU recognition; the macOS launchers add
-`--cpu` automatically and the NVIDIA packages are not installed. A required translation model is
+`macos/Live transcription.command`. Live mode uses MLX Whisper on Apple Silicon with macOS 14
+or later, and file transcription uses the CPU. A required translation model is
 downloaded as soon as both the meeting language and translation language are selected, before the
 recording can start.
 
@@ -134,11 +136,9 @@ window records microphones only. A separately installed CoreAudio loopback devic
 from the microphone list if system audio is needed. macOS will ask for microphone access the first
 time Terminal records; allow it in System Settings > Privacy & Security > Microphone.
 
-Linux uses `linux/setup.sh`; live system audio uses the PulseAudio/PipeWire monitor source.
-
 ## Live mode
 
-`windows\live-transcribe.cmd` (`transcribe.cmd --live`; `linux/live-transcribe.sh`) opens a window (`app\live_gui.py`, tkinter,
+`windows\live-transcribe.cmd` (`transcribe.cmd --live`) opens a window (`app\live_gui.py`, tkinter,
 no extra package) on the engine in `app\live.py`:
 
 - **Before**: language, microphone (default preselected, or none), output devices to listen to
@@ -153,13 +153,12 @@ no extra package) on the engine in `app\live.py`:
   summary, which of the AI tools found, or a path; delete the sound), run as a child process
   (`transcribe.py` with the matching options) whose output goes into the window, and buttons to
   open the results. While it runs, the settings are locked and Run becomes "Stop processing",
-  which ends the process tree (`taskkill /T` on Windows, the process group on Linux), so an AI
+  which ends the process tree (`taskkill /T` on Windows, the process group on macOS), so an AI
   tool it started stops too; finished files stay, a `.partial` transcript is removed, the sound
   is kept. Close is at the bottom right. Closing the window while recording or processing asks,
   then stops properly.
 
-Engine: the microphone and, through WASAPI loopback on Windows or the sink's `.monitor` source of
-PulseAudio/PipeWire on Linux (`loopback_of`), the chosen output devices (so the other side
+Engine: the microphone and, through WASAPI loopback on Windows, the chosen output devices (so the other side
 of a Teams or Zoom call is heard whichever device the call plays on) are read with
 [soundcard](https://github.com/bastibe/SoundCard) (BSD-3-Clause), each in its own thread in 0.25 s
 blocks; the microphone sets the pace, a loopback block that is not there yet is silence (loopback
@@ -204,8 +203,7 @@ On a synthetic call (other side at -25 dB with -40 dB background noise, own voic
 a turned-down microphone), the words of the own side found went from 66% (one mixed stream, no
 gain) to 97% with a headset, and from 59% to 97% with loudspeakers (echo at -35 dB); the other
 side stayed at 96%. `--live --console --ask` is the same without the window
-(Enter stops). Default folder: `Documents\Transcripts\<yyyy-mm-dd hh-mm>` (on Linux the XDG Documents folder,
-`xdg-user-dir DOCUMENTS`), or `--out-dir`. The
+(Enter stops). Default folder: `Documents\Transcripts\<yyyy-mm-dd hh-mm>`, or `--out-dir`. The
 window remembers the last language and microphone in `app\ui.local.ini` (not in git).
 
 Piece length, measured by replaying recordings through the engine and comparing the live text
@@ -428,41 +426,9 @@ For a `.txt` input, the summary is written next to that `.txt`.
 Recognition makes mistakes with names and technical terms, and the speaker labels with
 overlapping speech, similar voices and people who say very little.
 
-## Linux
-
-`linux/` has the same entry points as shell scripts; the Python code is shared and branches on
-`os.name` only where it must (Documents folder, opening files with `xdg-open`, the CUDA library
-path, the loopback device, fonts and the window icon).
-
-```
-git clone https://github.com/sbaranau/transcribe.git ~/transcribe
-bash ~/transcribe/linux/setup.sh
-```
-
-- `setup.sh`: offers to install `uv` from astral.sh into `~/.local/bin` when missing; builds
-  `app/python`, `app/venv` (`bin/python`) and `app/models` like the Windows setup; notes when
-  `libpulse` is missing (needed by the live mode, `sudo apt install libpulse0`); refuses a folder
-  that holds a Windows `app\venv` (one folder cannot serve both, e.g. through `/mnt/c` in WSL);
-  asks whether to add the menu entries.
-- `menu.sh add|remove|status`: `.desktop` entries in `~/.local/share/applications` with the same
-  icons, written by `app/shortcuts.py` (`menu-add`, ...) and named in the interface language; "Расшифровать запись" (terminal) is also offered under Open With for common audio and
-  video types.
-- `transcribe.sh`: puts the pip-installed NVIDIA libraries (`nvidia/*/lib`) on `LD_LIBRARY_PATH`
-  before Python starts (CTranslate2 finds cuBLAS/cuDNN only there), then runs the tool.
-- `drop-files-here.sh` (`--srt --ask`, waits for Enter in a terminal), `live-transcribe.sh`.
-
-Tested on Ubuntu 22.04 in WSL2 with an NVIDIA RTX 2000 Ada: setup from scratch, a transcription
-with speakers on CUDA (same text as on Windows), the questions of `drop-files-here.sh`, the menu
-entries, and, through WSLg's PulseAudio, the device list, the monitor lookup, capture from both
-sources and the live window with its icon. Not tested: a live meeting with real sound on Linux,
-a desktop Linux (GNOME/KDE) outside WSL, PipeWire, a machine without an NVIDIA GPU. macOS is not
-supported: `soundcard` cannot record the system sound there without a virtual device such as
-BlackHole, and there is no CUDA.
-
 ## Folder layout
 
-The top level holds only the shortcuts and the guides; the scripts are in `windows\` and
-`linux/`, everything else is in `app\`.
+The top level holds only the shortcuts and the guides; the scripts are in `windows/` and `macos/`, everything else is in `app\`.
 
 | Path | Content |
 |---|---|
@@ -472,7 +438,6 @@ The top level holds only the shortcuts and the guides; the scripts are in `windo
 | `windows\setup.cmd` | installs `uv` with winget if missing; builds `app\python\`, `app\venv\` and `app\models\`; makes the shortcuts; asks about the Send To menu; moves an old top-level layout into `app\` |
 | `windows\send-to-menu.cmd` | add or remove the Send To menu entry |
 | `windows\transcribe.cmd` | command-line entry point |
-| `linux/` | `setup.sh`, `drop-files-here.sh`, `live-transcribe.sh`, `transcribe.sh`, `menu.sh` (menu entries, made by `app/shortcuts.py`) |
 | `README.md`, `ИНСТРУКЦИЯ.md` | short description; user guide in Russian |
 | `docs/TECHNICAL.md`, `docs/THIRD_PARTY.md`, `docs/screenshots/` | this file; licenses of the models and packages; the README's screenshots |
 | `LICENSE` | MIT |
@@ -490,7 +455,7 @@ The top level holds only the shortcuts and the guides; the scripts are in `windo
 | `app\screenshots.py` | screenshots during the live mode and the transcript as Markdown with them |
 | `app\screen_video.py`, `macos/screen-recorder/` | macOS: the screen video during the live mode (a ScreenCaptureKit helper in Swift, built by setup and the release) and the sound added to it after Stop |
 | `app\translation_checker.py`, `app\translation_check_prompt.md` | the AI check of a translation; the instructions it gets |
-| `app\icons\` | `transcribe`, `live`, `setup` as `.ico` (Windows) and `.png` (Linux, window icon); `make_icons.py` draws them |
+| `app\icons\` | `transcribe`, `live`, `setup` as `.ico` (Windows) and `.png` (window icon); `make_icons.py` draws them |
 | `app\requirements.txt` | pinned packages (`av` must stay below 15 for faster-whisper 1.2.1) |
 | `app\ai.local.ini`, `app\ui.local.ini` | where the summary AI was found, if a path was entered; the interface language, the live window's last meeting language and microphone (not in git) |
 | `app\python\` | private Python 3.12 (installed by uv) |

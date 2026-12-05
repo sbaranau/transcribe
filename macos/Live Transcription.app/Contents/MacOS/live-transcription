@@ -31,4 +31,4 @@ mkdir -p "$LOG_DIR"
 export PYTHONIOENCODING=utf-8
 export PYTHONUTF8=1
 export HF_HUB_DISABLE_SYMLINKS_WARNING=1
-exec "$PY" "$ROOT/app/transcribe.py" --live --cpu >>"$LOG" 2>&1
+exec "$PY" "$ROOT/app/transcribe.py" --live >>"$LOG" 2>&1

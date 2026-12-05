@@ -1,5 +1,4 @@
-"""Draws the tool's icons (no image library needed): .ico for Windows shortcuts, .png for Linux
-menu entries and the window. Run with the tool's Python after changing a design:
+"""Draws the tool's icons (no image library needed): .ico for Windows shortcuts, .png for the window. Run with the tool's Python after changing a design:
     app\\venv\\Scripts\\python.exe app\\icons\\make_icons.py
 """
 import os

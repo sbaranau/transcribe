@@ -58,9 +58,8 @@ PARAGRAPH_LONGEST = 30.0
 GREY, RED, GREEN = "#6b6b6b", "#c62828", "#2e7d32"
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 ICONS = os.path.join(TOOL_DIR, "icons")
-# Segoe UI on Windows; on Linux the first of these the system has (set in run()).
+# Segoe UI on Windows; macOS chooses an installed system font in run().
 FONT = "Segoe UI"
-LINUX_FONTS = ["Ubuntu", "Noto Sans", "DejaVu Sans", "Liberation Sans"]
 # Label colours for the voices of the other side (blue is kept for you).
 VOICE_COLOURS = ["#2e7d32", "#c2185b", "#ef6c00", "#6a1b9a", "#00838f", "#8d6e63"]
 # Offered in the file dialog of "Transcribe a recording" (anything ffmpeg reads also works).
@@ -487,7 +486,8 @@ class App:
                 parts.append(tk.Label(row, text=symbol, font=(theme.ICON_FONT, 11), background=C.bg,
                                       foreground=C.muted))
                 parts[-1].pack(side="left", padx=(0, 8))
-            name = tk.Label(row, text=item["name"], font=(FONT, 10), foreground=C.link, background=C.bg)
+            name = tk.Label(row, text=item["name"], font=(FONT, 10), foreground=C.link,
+                            background=C.bg, takefocus=True)
             name.pack(side="left")
             kind = t("home.kind_live") if item.get("kind") == "live" else t("home.kind_file")
             details = tk.Label(row, text=f"{kind} · {item.get('date', '')}", font=(FONT, 9),
@@ -500,9 +500,36 @@ class App:
                     widget.configure(background=C.neutral_bg if on else C.bg)
                 name.configure(font=(FONT, 10, "underline") if on else (FONT, 10))
             for widget in widgets:
-                widget.bind("<Button-1>", lambda _event, folder=item["folder"]: tool.open_path(folder))
+                widget.bind("<Button-1>", lambda _event, entry=item: self.open_recent(entry))
                 widget.bind("<Enter>", hover)
                 widget.bind("<Leave>", lambda event, h=hover: h(event, on=False))
+            for sequence in ("<Return>", "<space>"):
+                name.bind(sequence, lambda _event, entry=item: self.open_recent(entry))
+
+    def open_recent(self, item: dict) -> None:
+        try:
+            transcript = recent_transcript(item)
+        except OSError as error:
+            messagebox.showerror(t("win.error"), str(error), parent=self.root)
+            return
+        if transcript is None:
+            messagebox.showwarning(t("win.title"), t("home.transcript_missing"), parent=self.root)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title(f"{item['name']} — {t('win.title')}")
+        window.transient(self.root)
+        window.geometry("800x600")
+        window.bind("<Escape>", lambda _event: window.destroy())
+        body = ttk.Frame(window, padding=14)
+        body.pack(fill="both", expand=True)
+        ttk.Button(body, text=t("win.close"), command=window.destroy).pack(side="bottom", anchor="e", pady=(10, 0))
+        column, text = self.text_column(body, item["name"])
+        column.pack(fill="both", expand=True)
+        text.configure(font=(FONT, self.text_size))
+        text.insert("1.0", transcript)
+        text.configure(state="disabled")
+        text.focus_set()
 
     def show_home(self) -> None:
         self.screen = "home"
@@ -558,6 +585,7 @@ class App:
         self.folder = os.path.dirname(files[0])
         # The processing runs in its own process with its own model; two copies would not fit
         # on many graphics cards.
+        live.release_whisper(self.model)
         self.model = self.hotwords = None
         gc.collect()
         if self.after_frame is not None:  # "Other files…": the panel is built again for them
@@ -1486,6 +1514,7 @@ class App:
         else:
             seconds = self.session.seconds
             self.status.configure(text=t("win.stopped", length=tool.format_clock(seconds)), foreground=GREEN)
+            live.release_whisper(self.model)
             self.model = self.session.model = None
             folder = os.path.dirname(self.session.wav_path)
             add_recent("live", os.path.basename(folder), folder)
@@ -2306,6 +2335,7 @@ class App:
                 if kind == "model":
                     self.model_loading = False
                     if self.files is not None:
+                        live.release_whisper(data[0])
                         continue  # a recording was chosen meanwhile; its processing loads its own
                     self.model, self.hotwords, note = data
                     if self.screen == "live":  # the home screen has no use for it
@@ -2815,12 +2845,6 @@ def notify(root: tk.Tk, title: str, message: str, target: str | None) -> None:
         elif sys.platform == "darwin":
             script = f"display notification {json.dumps(message)} with title {json.dumps(title)}"
             subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            import shutil
-            if shutil.which("notify-send"):
-                subprocess.Popen(["notify-send", title, message], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
-            root.bell()
     except Exception as error:  # only a convenience
         print(f"Notification not shown: {error}", flush=True)
 
@@ -2949,6 +2973,23 @@ def load_recent() -> list[dict]:
     return [item for item in items if isinstance(item, dict) and os.path.isdir(item.get("folder", ""))][:RECENT_COUNT]
 
 
+def recent_transcript(item: dict) -> str | None:
+    if item.get("kind") == "live":
+        names = ("meeting.checked.txt", "meeting.txt", "meeting.live.checked.txt", "meeting.live.txt")
+    else:
+        stem = os.path.splitext(os.path.basename(item["name"]))[0]
+        names = (f"{stem}.checked.txt", f"{stem}.txt")
+    for name in names:
+        try:
+            with open(os.path.join(item["folder"], name), encoding="utf-8-sig", errors="replace") as source:
+                text = source.read()
+        except FileNotFoundError:
+            continue
+        if text.strip():
+            return text
+    return None
+
+
 def add_recent(kind: str, name: str, folder: str) -> None:
     items = [item for item in load_recent() if os.path.normcase(item["folder"]) != os.path.normcase(folder)]
     items.insert(0, {"kind": kind, "name": name, "folder": folder, "date": time.strftime("%d.%m.%Y %H:%M")})
@@ -2988,9 +3029,6 @@ def run(args) -> int:
             families = set(tkfont.families(root))
             FONT = next((name for name in ("SF Pro Text", "Helvetica Neue", "Helvetica")
                          if name in families), "TkDefaultFont")
-        elif os.name != "nt":
-            families = set(tkfont.families(root))
-            FONT = next((name for name in LINUX_FONTS if name in families), "TkDefaultFont")
         theme.apply(root, FONT)  # light or dark, as the system is set
         GREY, RED, GREEN, VOICE_COLOURS = C.muted, C.error, C.success, C.voices
         app = App(root, args, loaded)

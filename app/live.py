@@ -24,7 +24,6 @@ import gc
 import os
 import queue
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -41,7 +40,7 @@ RATE = 16000
 BLOCK = RATE // 4  # 0.25 s per read
 # CoreAudio accepts an internal recorder block size only up to 512 frames. record(numframes=BLOCK)
 # still returns the same 0.25 s chunks used by the engine; this only changes SoundCard's device
-# buffer. WASAPI and PulseAudio keep the original block size.
+# buffer. WASAPI keeps the original block size.
 RECORDER_BLOCKSIZE = 512 if sys.platform == "darwin" else BLOCK
 # Final pieces of 20-29 s, close to Whisper's 30 s window. Replaying recordings through this
 # engine and comparing with a full transcription of the same file (2026-11-12): 8-25 s pieces
@@ -57,7 +56,7 @@ MAX_BACKLOG_BLOCKS = 40  # 10 s: a device further behind than this drops its old
 # gained nothing measurable (91% / 93.6%) and may repeat words of the prompt, so it is off.
 CONTEXT_CHARS = 0
 DRAFT_EVERY_SECONDS = 2.0  # how often the unfinished phrase is shown as a draft
-DRAFT_MIN_NEW_SECONDS = 1.0  # ... if at least this much new sound came since the last draft
+DRAFT_MIN_NEW_SECONDS = 1.0  # minimum new audio before checking for speech
 # Microphone gain: the speech level (90th percentile of the louder 0.25 s blocks over the last
 # 20 s) is brought to about -20 dB, by at most 30x (+30 dB), changing gradually.
 MIC_TARGET_LEVEL = 0.1
@@ -91,21 +90,11 @@ LIVE_SPLIT_PAUSE = 0
 
 
 def documents_folder() -> str:
-    """The user's Documents folder, also when it is redirected (OneDrive on Windows, a localized
-    name such as ~/Документы on Linux)."""
+    """The user's Documents folder, including OneDrive redirection on Windows."""
     if os.name == "nt":
         buffer = ctypes.create_unicode_buffer(260)
         if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) == 0:  # CSIDL_PERSONAL
             return buffer.value
-    else:
-        try:
-            found = subprocess.run(["xdg-user-dir", "DOCUMENTS"], capture_output=True, text=True,
-                                   timeout=5).stdout.strip()
-            # Without a configured Documents folder, xdg-user-dir answers the home folder.
-            if found and os.path.isdir(found) and found != os.path.expanduser("~"):
-                return found
-        except (OSError, subprocess.SubprocessError):
-            pass
     return os.path.join(os.path.expanduser("~"), "Documents")
 
 
@@ -132,14 +121,7 @@ def list_devices() -> tuple[list, object, list]:
 
 
 def loopback_of(sc, speaker):
-    """The recording device that hears what an output device plays. On Windows it has the
-    output's id (WASAPI loopback); with PulseAudio/PipeWire on Linux it is the sink's monitor
-    source, "<sink>.monitor"."""
-    if os.name != "nt":
-        monitor = str(speaker.id) + ".monitor"
-        for device in sc.all_microphones(include_loopback=True):
-            if str(device.id) == monitor:
-                return device
+    """Find the WASAPI loopback capture device for a Windows output."""
     return sc.get_microphone(id=str(speaker.id), include_loopback=True)
 
 
@@ -279,7 +261,8 @@ class Stream:
         self.key = key
         self.pending, self.pending_start = [], 0.0  # sound not yet handed over, read by drafts
         self.done_until = 0.0  # the final text of this stream is complete up to here
-        self.last_draft_length = 0
+        self.draft_end = 0.0
+        self.shown_draft_start = None
 
 
 class LiveSession:
@@ -294,7 +277,7 @@ class LiveSession:
         self.multilingual = language == tool.MULTILINGUAL
         self.language = None if self.multilingual else language
         self.on_final = on_final or (lambda start, end, label, text: None)
-        self.on_draft = on_draft or (lambda label, text: None)
+        self.on_draft = on_draft
         self.on_levels = on_levels or (lambda microphone, computer: None)
         self.on_mic_silent = on_mic_silent or (lambda silent: None)
         self.on_info = on_info or (lambda message: None)
@@ -501,51 +484,62 @@ class LiveSession:
     # --- transcription ------------------------------------------------------------------------
 
     def work_loop(self) -> None:
-        last_draft_time = 0.0
+        next_draft_time = time.monotonic()
         while True:
+            now = time.monotonic()
+            if self.on_draft is not None and not self.stopping.is_set() and now >= next_draft_time:
+                next_draft_time = now + DRAFT_EVERY_SECONDS
+                self.make_draft()
+            # Take at most one final piece before checking the draft deadline again.
             try:
                 piece = self.pieces.get(timeout=0.2)
             except queue.Empty:
-                piece = False
+                continue
             if piece is None:
                 break
-            if piece:
-                key, start, end, audio = piece
-                if audio is not None:
-                    try:
-                        self.transcribe_final(key, start, audio)
-                    except Exception as error:  # one bad piece must not end the transcript
-                        self.on_info(f"Piece at {tool.format_clock(start)} not transcribed: {error}")
-                self.streams[key].done_until = end
-                self.streams[key].last_draft_length = 0
+            key, start, end, audio = piece
+            if audio is not None:
+                try:
+                    self.transcribe_final(key, start, audio)
+                except Exception as error:  # one bad piece must not end the transcript
+                    self.on_info(f"Piece at {tool.format_clock(start)} not transcribed: {error}")
+            stream = self.streams[key]
+            stream.done_until = end
+            if stream.shown_draft_start is not None and stream.shown_draft_start < end:
+                stream.shown_draft_start = None
                 self.on_draft(self.label(key), "")
-                self.write_ready()
-                continue
-            if self.stopping.is_set() or time.time() - last_draft_time < DRAFT_EVERY_SECONDS:
-                continue
-            last_draft_time = time.time()
-            self.make_draft()
+            self.write_ready()
 
     def make_draft(self) -> None:
         """Drafts the other side if it has new sound, else the stream with the most new sound."""
-        best, best_audio = None, None
+        best = None
         for stream in self.streams.values():
             with self.lock:
-                audio = np.concatenate(stream.pending) if stream.pending else np.zeros(0, np.float32)
-            new = len(audio) - stream.last_draft_length
-            if new >= DRAFT_MIN_NEW_SECONDS * RATE and rms(audio) > SILENCE_LEVEL:
+                start = stream.pending_start
+                blocks = tuple(stream.pending)
+            length = sum(map(len, blocks))
+            seen = max(0, round((stream.draft_end - start) * RATE))
+            new = length - seen
+            if new >= DRAFT_MIN_NEW_SECONDS * RATE:
+                audio = np.concatenate(blocks)
+                if rms(audio[seen:]) <= SILENCE_LEVEL:
+                    continue
                 # The other side first: what they say is what you need to read (and to be told
                 # about when they address you), and a microphone that also hears the speakers
                 # would otherwise win with the same words labelled as yours.
                 rank = (stream.key == "computer", new)
-                if best is None or rank > best_rank:
-                    best, best_audio, best_rank = stream, audio, rank
+                if best is None or rank > best[0]:
+                    best = rank, stream, start, audio
         if best is None:
             return
-        best.last_draft_length = len(best_audio)
+        _, stream, start, audio = best
+        stream.draft_end = start + len(audio) / RATE
         try:
-            segments, _ = self.whisper(best_audio, beam_size=1)
-            self.on_draft(self.label(best.key), " ".join(s.text.strip() for s in segments if s.text.strip()))
+            segments, _ = self.whisper(audio, beam_size=1)
+            text = " ".join(s.text.strip() for s in segments if s.text.strip())
+            if text:
+                stream.shown_draft_start = start
+                self.on_draft(self.label(stream.key), text)
         except Exception:
             pass  # a draft is only a preview
 
@@ -647,14 +641,28 @@ class LiveSession:
 # --- shared helpers for the front ends ------------------------------------------------------------
 
 def load_whisper(args, report):
-    if os.path.isdir(args.model):
-        os.environ["HF_HUB_OFFLINE"] = "1"
-    tool.add_cuda_dll_dirs()
-    try:
-        model = tool.load_model(args.model, "cpu" if args.cpu else "cuda")
-    except Exception as error:  # no GPU
-        report(f"GPU not usable ({error}); using the CPU, the text will lag behind more.")
-        model = tool.load_model(args.model, "cpu")
+    def load_cpu():
+        return tool.load_model(args.model, "cpu")
+
+    model = None
+    if not args.cpu and args.model == tool.DEFAULT_MODEL and sys.platform == "darwin":
+        from live_mlx import LiveMLX, available_platform
+
+        if available_platform():
+            try:
+                model = LiveMLX(load_cpu, report)
+            except Exception as error:
+                report(f"MLX could not start ({error}). Using CTranslate2 on CPU.")
+    if model is None:
+        if args.cpu or sys.platform == "darwin":
+            model = load_cpu()
+        else:
+            tool.add_cuda_dll_dirs()
+            try:
+                model = tool.load_model(args.model, "cuda")
+            except Exception as error:
+                report(f"GPU not usable ({error}); using the CPU, the text will lag behind more.")
+                model = load_cpu()
     hotwords = None
     if not args.no_terms:
         terms, files = tool.load_terms(args.terms + tool.DEFAULT_TERMS_FILES)
@@ -664,6 +672,13 @@ def load_whisper(args, report):
     return model, hotwords
 
 
+def release_whisper(model) -> None:
+    from live_mlx import LiveMLX
+
+    if isinstance(model, LiveMLX):
+        model.close()
+
+
 def run(args) -> int:
     """Live mode: the window, or with --console the plain console version."""
     try:
@@ -671,9 +686,8 @@ def run(args) -> int:
     except ImportError:
         print(f"The audio capture package is missing. Run {tool.SETUP_HINT}.", file=sys.stderr)
         return 3
-    except OSError as error:  # Linux: soundcard loads the PulseAudio client library at import
-        print(f"Cannot use the sound system: {error}\nThe live mode needs PulseAudio or PipeWire "
-              "and its client library (Ubuntu/Debian: sudo apt install libpulse0).", file=sys.stderr)
+    except OSError as error:
+        print(f"Cannot use the sound system: {error}", file=sys.stderr)
         return 3
     if not args.console:
         import live_gui
@@ -719,6 +733,7 @@ def run_console(args) -> int:
     if filtered:
         report(filtered)
     wav_path, txt_path = session.wav_path, session.txt_path
+    release_whisper(model)
     del session, model
     gc.collect()
     return after_meeting(args, wav_path, txt_path)
