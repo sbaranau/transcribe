@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.43 — 2026-12-05
+
+- Recent recordings reopen in the transcription screen. It shows saved results when available,
+  or opens the processing options with the original selected.
+- The trash button can remove an entry from history or delete its original and generated files
+  after confirmation.
+- On macOS, drop one or more files from Finder into the main window to load them for transcription.
+- The app checks files before offering to process them. A mixed selection keeps the usable inputs
+  and names the files it could not read.
+
 ## v1.42 — 2026-12-05
 
 - Live transcription on Apple Silicon uses MLX Whisper for drafts and final meeting fragments.
