@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.44 — 2026-12-05
+
+- Choose the language of the AI summary in the processing window. It defaults to the recording's
+  main language. The selected translation language also works without translating the full
+  transcript. The command-line equivalent is `--summary-language en|de|ru`.
+
 ## v1.43 — 2026-12-05
 
 - Recent recordings reopen in the transcription screen. It shows saved results when available,
