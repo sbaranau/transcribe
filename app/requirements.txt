@@ -22,3 +22,5 @@ tokenizers==0.23.3
 # Window theme (theme.py): Sun Valley, the Windows 11 Fluent look for ttk, light and dark; MIT.
 # Pure Tcl and Python, about 80 KB. Added 2026-11-20.
 sv-ttk==2.6.1
+# File drag and drop in the macOS window (tkdnd).
+tkinterdnd2==0.6.4; sys_platform == "darwin"

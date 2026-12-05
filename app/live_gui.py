@@ -23,9 +23,11 @@ import glob
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -100,6 +102,8 @@ class App:
         self.ai_setup = None  # the window that connects an AI (AiSetupDialog), while open
         # Recordings made elsewhere, chosen to be transcribed (None: the live recording flow).
         self.files = None
+        self.history_item = None
+        self.history_source_valid = True
         self.model_loading = False
         self.pending_update = None
         self.text_size = 13
@@ -130,6 +134,8 @@ class App:
         self.mention = mentions.Matcher("")
         self.mention_list = []
         self.home_frame = self.build_home()
+        if sys.platform == "darwin":
+            self.enable_file_drop()
         self.setup_frame = self.build_setup()
         self.meters_frame = self.build_meters()
         self.text_frame = self.build_text()
@@ -460,14 +466,46 @@ class App:
             tk.Label(card, text=t(title), font=(FONT, 16, "bold"), background=C.surface,
                      foreground=C.text).pack()
             # Three lines in both cards, so their buttons stay level in every language.
-            tk.Label(card, text=t(text), font=(FONT, 10), background=C.surface, foreground=GREY,
-                     wraplength=330, justify="center", height=3, anchor="n").pack(pady=(6, 12))
+            description = tk.Label(card, text=t(text), font=(FONT, 10), background=C.surface,
+                                   foreground=GREY, wraplength=330, justify="center", height=3, anchor="n")
+            description.pack(pady=(6, 12))
+            if icon == "transcribe":
+                self.file_card_description = description
             primary_label(card, t(button), colours, command, size=13).pack(fill="x")
         ttk.Label(frame, text=f"Live Transcription {updates.current_version()}  ·  {theme.COPYRIGHT}",
                   style="Note.TLabel").pack(side="bottom", anchor="w", pady=(12, 0))
         self.recent_frame = ttk.Frame(frame)
         self.recent_frame.pack(fill="x", pady=(22, 0), padx=(0, 0))
         return frame
+
+    def enable_file_drop(self) -> None:
+        try:
+            from tkinterdnd2 import DND_FILES, TkinterDnD
+
+            TkinterDnD.require(self.root)
+            self.home_frame.drop_target_register(DND_FILES)
+            self.home_frame.dnd_bind("<<Drop>>", self.drop_files)
+        except (ImportError, RuntimeError, tk.TclError) as error:
+            print(f"File drop unavailable: {error}", flush=True)
+            return
+        self.file_card_description.configure(text=t("home.file_drop_text"))
+
+    def drop_files(self, event) -> str:
+        if self.screen != "home" or self.processing:
+            return "refuse_drop"
+        try:
+            files = self.root.tk.splitlist(event.data)
+        except tk.TclError:
+            return "refuse_drop"
+        if not files:
+            return "refuse_drop"
+
+        def open_dropped_files():
+            if self.screen == "home":
+                self.open_files(files)
+
+        self.root.after_idle(open_dropped_files)
+        return "copy"
 
     def refresh_recent(self) -> None:
         for child in self.recent_frame.winfo_children():
@@ -489,6 +527,8 @@ class App:
             name = tk.Label(row, text=item["name"], font=(FONT, 10), foreground=C.link,
                             background=C.bg, takefocus=True)
             name.pack(side="left")
+            ttk.Button(row, text=theme.glyph("trash") or "🗑", width=3, style="HistoryTrash.Toolbutton",
+                       command=lambda entry=item: self.remove_recent(entry)).pack(side="right", padx=(8, 0))
             kind = t("home.kind_live") if item.get("kind") == "live" else t("home.kind_file")
             details = tk.Label(row, text=f"{kind} · {item.get('date', '')}", font=(FONT, 9),
                                foreground=C.muted, background=C.bg)
@@ -507,29 +547,34 @@ class App:
                 name.bind(sequence, lambda _event, entry=item: self.open_recent(entry))
 
     def open_recent(self, item: dict) -> None:
+        source = recent_source(item)
+        if item["kind"] == "live" and not os.path.isfile(source):
+            transcript = os.path.join(item["folder"], "meeting.live.txt")
+            if os.path.isfile(transcript):
+                source = transcript
+        self.open_files([source], history=item)
+
+    def remove_recent(self, item: dict) -> None:
+        choice = ask_recent_removal(self.root, item["name"])
+        if choice is None:
+            return
         try:
-            transcript = recent_transcript(item)
+            if choice == "files":
+                files = recent_files(item)
+                source = recent_source(item)
+                if files and not ask_yes_no(self.root, t("home.delete_files"),
+                                            t("home.delete_confirm", count=len(files), source=source,
+                                              folder=item["folder"])):
+                    return
+                for path in files:
+                    try:
+                        os.unlink(path)
+                    except FileNotFoundError:
+                        continue
+            save_recent([entry for entry in load_recent() if recent_key(entry) != recent_key(item)])
         except OSError as error:
             messagebox.showerror(t("win.error"), str(error), parent=self.root)
-            return
-        if transcript is None:
-            messagebox.showwarning(t("win.title"), t("home.transcript_missing"), parent=self.root)
-            return
-
-        window = tk.Toplevel(self.root)
-        window.title(f"{item['name']} — {t('win.title')}")
-        window.transient(self.root)
-        window.geometry("800x600")
-        window.bind("<Escape>", lambda _event: window.destroy())
-        body = ttk.Frame(window, padding=14)
-        body.pack(fill="both", expand=True)
-        ttk.Button(body, text=t("win.close"), command=window.destroy).pack(side="bottom", anchor="e", pady=(10, 0))
-        column, text = self.text_column(body, item["name"])
-        column.pack(fill="both", expand=True)
-        text.configure(font=(FONT, self.text_size))
-        text.insert("1.0", transcript)
-        text.configure(state="disabled")
-        text.focus_set()
+        self.refresh_recent()
 
     def show_home(self) -> None:
         self.screen = "home"
@@ -574,15 +619,30 @@ class App:
             filetypes=[(t("win.media_files"), patterns), (t("win.all_files"), "*")])
         return [os.path.abspath(path) for path in chosen or ()]
 
-    def open_files(self, files: list[str]) -> None:
+    def open_files(self, files: list[str], *, history: dict | None = None) -> None:
         """Shows the processing panel for recordings (or .txt transcripts) made elsewhere."""
-        files = [path for path in files if os.path.isfile(path)]
-        if not files:
-            return  # dialog cancelled: the screen behind it (home) stays
         if self.processing:
             return
+        if history is None:
+            valid, rejected = [], []
+            for path in dict.fromkeys(map(os.path.abspath, files)):
+                (valid if can_process_file(path) else rejected).append(path)
+            if rejected:
+                names = [os.path.basename(path) for path in rejected[:10]]
+                if len(rejected) > len(names):
+                    names.append(f"… (+{len(rejected) - len(names)})")
+                messagebox.showwarning(t("win.invalid_files_title"),
+                                       t("win.invalid_files", files="\n".join(names)), parent=self.root)
+            files = valid
+        if not files:
+            return  # dialog cancelled: the screen behind it (home) stays
+        self.history_item = history
+        self.history_source_valid = history is None or can_process_file(files[0])
         self.files = files
-        self.folder = os.path.dirname(files[0])
+        self.folder = history["folder"] if history and os.path.isdir(history["folder"]) else os.path.dirname(files[0])
+        if history is None:
+            for path in reversed(files):
+                add_recent("file", os.path.basename(path), os.path.dirname(self.file_base(path)), source=path)
         # The processing runs in its own process with its own model; two copies would not fit
         # on many graphics cards.
         live.release_whisper(self.model)
@@ -591,15 +651,23 @@ class App:
         if self.after_frame is not None:  # "Other files…": the panel is built again for them
             self.after_frame.destroy()
             self.after_footer.destroy()
+            self.log_frame.destroy()
             self.after_frame = None
+            self.folded.clear()
         self.show_after()
+        if history is not None:
+            groups = self.result_files()
+            if any(results for _, results in groups):
+                self.status.configure(text="✓  " + t("win.done"), foreground=GREEN)
+                self.show_done(False, groups, saved=True)
 
-    @staticmethod
-    def file_base(path: str) -> str:
+    def file_base(self, path: str) -> str:
         """Output path without extension, as transcribe.py writes it: a transcript's results lie
         next to it, a recording's in a folder named after it."""
+        if self.history_item is not None:
+            return recent_base(self.history_item)
         if path.lower().endswith(".txt"):
-            return os.path.splitext(path)[0]
+            return transcript_base(path)
         return tool.output_base(path, None)
 
     # --- sound levels before the start -----------------------------------------------------------
@@ -1497,7 +1565,7 @@ class App:
         self.stopping_progress.stop()
         self.stopping_overlay.place_forget()
         file_mode = self.files is not None
-        media = [path for path in self.files if not path.lower().endswith(".txt")] if file_mode else []
+        media = [path for path in self.files if os.path.isfile(path) and not path.lower().endswith(".txt")] if file_mode else []
         self.screen = "results"
         self.home_frame.pack_forget()
         self.back_bar.pack_forget()
@@ -1562,7 +1630,8 @@ class App:
         if file_mode:
             line = ttk.Frame(frame)
             line.grid(row=0, column=0, columnspan=3, sticky="ew")
-            shown = [os.path.basename(path) for path in self.files[:5]]
+            shown = ([self.history_item["name"]] if self.history_item is not None
+                     else [os.path.basename(path) for path in self.files[:5]])
             if len(self.files) > 5:
                 shown.append(f"… (+{len(self.files) - 5})")
             ttk.Label(line, text="\n".join(shown), font=(FONT, 10, "bold"), wraplength=600,
@@ -1735,6 +1804,11 @@ class App:
         if self.processing or self.folded:
             return  # locked until it ends; folded while the results are shown
         redo = self.redo.get()
+        source_missing = self.history_item is not None and (
+            not self.history_source_valid or not os.path.isfile(self.files[0]))
+        self.run_button.configure(state="disabled" if source_missing else "normal")
+        if source_missing:
+            self.status.configure(text=t("home.source_missing"), foreground=GREY)
         self.split_box.configure(state="normal" if redo else "disabled")
         self.count_box.configure(state="normal" if redo and self.split.get() else "disabled")
         # The AI options are usable only with an AI ready; while it is looked for they wait greyed
@@ -1834,6 +1908,9 @@ class App:
         self.root.clipboard_append(command)
 
     def run_processing(self) -> None:
+        if self.history_item is not None and (not self.history_source_valid or not os.path.isfile(self.files[0])):
+            messagebox.showwarning(t("win.title"), t("home.source_missing"), parent=self.root)
+            return
         if not (self.redo.get() or self.summary.get() or self.translate.get()):
             messagebox.showinfo(t("win.nothing_to_do_title"), t("win.nothing_to_do"))
             return
@@ -1848,6 +1925,8 @@ class App:
             # Results in a folder named after each recording, next to it (transcribe.py's default).
             argv = list(self.files) + ["--force"]
             if self.redo.get():
+                if self.history_item is not None:
+                    argv += ["--out-dir", self.history_item["folder"]]
                 argv.append("--srt")
                 language = self.languages[self.file_language.current()][0] if self.file_language else None
                 if language:
@@ -2212,8 +2291,8 @@ class App:
         groups = self.result_files()
         if self.files is not None:
             for path, (_, results) in zip(self.files, groups):
-                if results:
-                    add_recent("file", os.path.basename(path), os.path.dirname(self.file_base(path)))
+                if results and self.history_item is None:
+                    add_recent("file", os.path.basename(path), os.path.dirname(self.file_base(path)), source=path)
             first_folder = os.path.dirname(self.file_base(self.files[0]))
             if os.path.isdir(first_folder):
                 self.folder = first_folder
@@ -2228,8 +2307,9 @@ class App:
 
     def result_files(self) -> list:
         """[(recording name or None, [(label key, path), ...])], the main text first."""
-        if self.files is None:
-            folder = os.path.dirname(self.session.wav_path)
+        history_live = self.history_item is not None and self.history_item["kind"] == "live"
+        if self.files is None or history_live:
+            folder = self.history_item["folder"] if history_live else os.path.dirname(self.session.wav_path)
             names = [("meeting.checked.md", "win.text_with_shots"), ("meeting.md", "win.text_with_shots"),
                      ("meeting.checked.txt", "win.checked_text"), ("meeting.txt", "win.text"),
                      ("meeting.live.md", "win.text_with_shots")]
@@ -2242,6 +2322,8 @@ class App:
                       # Made by versions before 1.42.
                       ("meeting.summary.md", "win.summary_file"), ("meeting.live.summary.md", "win.summary_file"),
                       ("mentions.txt", "win.mentions_file")]
+            if history_live:
+                names[4:4] = [("meeting.live.checked.txt", "win.checked_text"), ("meeting.live.txt", "win.text")]
             found, shown = [], []
             for name, key in names:
                 path = os.path.join(folder, name)
@@ -2250,15 +2332,11 @@ class App:
                     shown.append(key)
                     found.append((key, path))
             return [(None, found)]
-        suffixes = [(".checked.txt", "win.checked_text"), (".txt", "win.text")]
-        for code in translator.LANGUAGES:
-            suffixes += [(f".{code}.checked.txt", "win.checked_translation"), (f".{code}.txt", "win.translation")]
-        suffixes += [(".summary.html", "win.summary_file"), (".summary.md", "win.summary_file")]
         groups = []
         for path in self.files:
             base = self.file_base(path)
             found, shown = [], []
-            for suffix, key in suffixes:
+            for suffix, key in result_suffixes():
                 result = base + suffix
                 # A .txt input is the transcript itself, not a result of this run.
                 if (os.path.normcase(result) == os.path.normcase(path) or not os.path.isfile(result)
@@ -2269,7 +2347,7 @@ class App:
             groups.append((os.path.basename(path), found))
         return groups
 
-    def show_done(self, failed: bool, groups) -> None:
+    def show_done(self, failed: bool, groups, *, saved: bool = False) -> None:
         """The results first: the main text as the primary action, the others beside it, then the
         details and a way back to the settings."""
         panel = self.done_panel
@@ -2277,8 +2355,12 @@ class App:
             child.destroy()
         background = C.bg
         panel.configure(background=background, highlightthickness=0, padx=4, pady=6)
-        took = about_minutes(time.time() - self.processing_started)
-        title = ("⚠  " + t("win.done_with_errors")) if failed else ("✓  " + t("win.done_in", time=took))
+        if saved:
+            title = "✓  " + t("win.done")
+        elif failed:
+            title = "⚠  " + t("win.done_with_errors")
+        else:
+            title = "✓  " + t("win.done_in", time=about_minutes(time.time() - self.processing_started))
         tk.Label(panel, text=title, font=(FONT, 13, "bold"), foreground=RED if failed else GREEN,
                  background=background, anchor="w").pack(fill="x")
         several = len(groups) > 1
@@ -2307,14 +2389,16 @@ class App:
             ttk.Button(line, text=t("win.open_folder"), command=self.open_folder).pack(side="left", padx=(0, 12))
         if self.files is None and screenshots.exportable(os.path.dirname(self.session.wav_path)):
             ttk.Button(line, text=t("win.export_html"), command=self.export_html).pack(side="left", padx=(6, 0))
-        again = tk.Label(line, text=t("win.run_again"), font=(FONT, 10, "underline"), foreground=C.link,
-                         background=background, cursor="hand2", takefocus=True)
-        for sequence in ("<Button-1>", "<Return>", "<space>"):
-            again.bind(sequence, lambda _event: self.run_again())
-        again.pack(side="left", padx=(0, 12))
-        details = ttk.Button(line, text=t("win.details_show"), style="Toolbutton", command=self.toggle_details)
-        details.pack(side="left")
-        self.details_buttons = [self.details_buttons[0], details]
+        if not saved or (self.history_source_valid and os.path.isfile(self.files[0])):
+            again = tk.Label(line, text=t("win.run_again"), font=(FONT, 10, "underline"), foreground=C.link,
+                             background=background, cursor="hand2", takefocus=True)
+            for sequence in ("<Button-1>", "<Return>", "<space>"):
+                again.bind(sequence, lambda _event: self.run_again())
+            again.pack(side="left", padx=(0, 12))
+        if not saved:
+            details = ttk.Button(line, text=t("win.details_show"), style="Toolbutton", command=self.toggle_details)
+            details.pack(side="left")
+            self.details_buttons = [self.details_buttons[0], details]
         self.fold_options(True, keep=(0,))
         panel.grid(row=17, column=0, columnspan=3, sticky="ew", pady=(10, 2))
         self.toggle_details(failed)
@@ -2777,6 +2861,35 @@ def ask_yes_no(root, title: str, text: str) -> bool:
     return answer[0]
 
 
+def ask_recent_removal(root, name: str) -> str | None:
+    window = tk.Toplevel(root)
+    window.title(t("home.remove_recent"))
+    window.resizable(False, False)
+    window.transient(root)
+    theme.title_bar(window)
+    answer = None
+
+    def close(choice=None) -> None:
+        nonlocal answer
+        answer = choice
+        window.destroy()
+
+    frame = ttk.Frame(window, padding=18)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=name, wraplength=480).pack(anchor="w", pady=(0, 14))
+    line = ttk.Frame(frame)
+    line.pack(anchor="e")
+    for key, choice in (("home.keep_recent", None), ("home.remove_only", "history"), ("home.delete_files", "files")):
+        button = ttk.Button(line, text=t(key), command=lambda value=choice: close(value))
+        button.pack(side="left", padx=(0, 6))
+        if choice is None:
+            button.focus_set()
+    window.bind("<Escape>", lambda _event: close())
+    window.grab_set()
+    root.wait_window(window)
+    return answer
+
+
 def stop_process_tree(process: subprocess.Popen) -> None:
     """Ends a process and everything it started."""
     try:
@@ -2959,7 +3072,7 @@ def primary_label(parent, text: str, colours, command, size: int = 13) -> ttk.Bu
     return ttk.Button(parent, text=text, command=command, style=style)
 
 
-# The home screen's recent results: only names and folder paths of this computer, never content.
+# Recent recordings store local paths and display names.
 RECENT_FILE = paths.config("recent.local.json")
 RECENT_COUNT = 5
 
@@ -2970,32 +3083,111 @@ def load_recent() -> list[dict]:
             items = json.load(source)
     except (OSError, ValueError):
         return []
-    return [item for item in items if isinstance(item, dict) and os.path.isdir(item.get("folder", ""))][:RECENT_COUNT]
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict) and item.get("kind") in ("file", "live")
+            and all(isinstance(item.get(key), str) and item[key] for key in ("name", "folder"))][:RECENT_COUNT]
 
 
-def recent_transcript(item: dict) -> str | None:
-    if item.get("kind") == "live":
-        names = ("meeting.checked.txt", "meeting.txt", "meeting.live.checked.txt", "meeting.live.txt")
-    else:
-        stem = os.path.splitext(os.path.basename(item["name"]))[0]
-        names = (f"{stem}.checked.txt", f"{stem}.txt")
-    for name in names:
-        try:
-            with open(os.path.join(item["folder"], name), encoding="utf-8-sig", errors="replace") as source:
-                text = source.read()
-        except FileNotFoundError:
-            continue
-        if text.strip():
-            return text
-    return None
+def recent_key(item: dict) -> tuple:
+    return item["kind"], os.path.normcase(item["folder"]), os.path.normcase(item["name"])
 
 
-def add_recent(kind: str, name: str, folder: str) -> None:
-    items = [item for item in load_recent() if os.path.normcase(item["folder"]) != os.path.normcase(folder)]
-    items.insert(0, {"kind": kind, "name": name, "folder": folder, "date": time.strftime("%d.%m.%Y %H:%M")})
+def recent_source(item: dict) -> str:
+    folder = item["folder"]
+    if item["kind"] == "live":
+        return os.path.join(folder, "meeting.wav")
+    if isinstance(item.get("source"), str) and item["source"]:
+        return item["source"]
+    name = os.path.basename(item["name"])
+    # Older history kept the output folder, which is next to the original recording.
+    return os.path.join(folder if name.lower().endswith(".txt") else os.path.dirname(folder), name)
+
+
+def recent_base(item: dict) -> str:
+    stem = "meeting" if item["kind"] == "live" else transcript_base(os.path.basename(item["name"]))
+    return os.path.join(item["folder"], stem)
+
+
+def transcript_base(path: str) -> str:
+    if path.lower().endswith(".checked.txt"):
+        return path[:-len(".checked.txt")]
+    return os.path.splitext(path)[0]
+
+
+def can_process_file(path: str) -> bool:
+    """Check that the file contains readable transcript text or decodable audio."""
+    import av
+
+    if not os.path.isfile(path):
+        return False
     try:
-        with open(RECENT_FILE, "w", encoding="utf-8") as out:
+        if path.lower().endswith(".txt"):
+            has_text = False
+            with open(path, encoding="utf-8") as source:
+                while block := source.read(65536):
+                    if "\0" in block:
+                        return False
+                    has_text = has_text or bool(block.strip())
+            return has_text
+        with av.open(path, mode="r", metadata_errors="ignore") as container:
+            return bool(container.streams.audio) and next(container.decode(audio=0), None) is not None
+    except (OSError, UnicodeError, av.error.FFmpegError):
+        return False
+
+
+def result_suffixes() -> list[tuple[str, str]]:
+    suffixes = [(".checked.txt", "win.checked_text"), (".txt", "win.text")]
+    for code in translator.LANGUAGES:
+        suffixes += [(f".{code}.checked.txt", "win.checked_translation"), (f".{code}.txt", "win.translation")]
+    return suffixes + [(".summary.html", "win.summary_file"), (".summary.md", "win.summary_file")]
+
+
+def recent_files(item: dict) -> list[str]:
+    """Files belonging to this recording, including the original if it still exists."""
+    folder, base = item["folder"], recent_base(item)
+    suffixes = [suffix for suffix, _ in result_suffixes()] + [".srt"]
+    source = recent_source(item)
+    if source.lower().endswith(".checked.txt"):
+        suffixes.remove(".txt")  # The unchecked sibling was not generated from this input.
+    files = [source]
+    if item["kind"] == "live":
+        formats = (".md", ".checked.md", ".html", ".checked.html")
+        documents = list(formats) + [f".{code}{suffix}" for code in translator.LANGUAGES for suffix in formats]
+        suffixes += [".live" + suffix for suffix in suffixes + documents] + documents
+        files.append(os.path.join(folder, "mentions.txt"))
+        if os.path.isdir(folder):
+            files += [os.path.join(folder, name) for name in os.listdir(folder)
+                      if re.fullmatch(r"meeting(?:-\d+)?(?:\.partial)?\.mp4", name)]
+        shots = os.path.join(folder, screenshots.FOLDER)
+        if os.path.isdir(shots) and not (os.path.islink(shots) or os.path.isjunction(shots)):
+            files += [os.path.join(shots, name) for _, name in screenshots.shots_in(folder)]
+    for suffix in suffixes:
+        path = base + suffix
+        files.extend((path, path + ".partial"))
+    return list(dict.fromkeys(path for path in files if os.path.isfile(path) or os.path.islink(path)))
+
+
+def save_recent(items: list[dict]) -> None:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(RECENT_FILE),
+                                         delete=False) as out:
+            temporary = out.name
             json.dump(items[:RECENT_COUNT], out, ensure_ascii=False, indent=1)
+        os.replace(temporary, RECENT_FILE)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def add_recent(kind: str, name: str, folder: str, *, source: str | None = None) -> None:
+    item = {"kind": kind, "name": name, "folder": folder, "date": time.strftime("%d.%m.%Y %H:%M")}
+    if source is not None:
+        item["source"] = os.path.abspath(source)
+    items = [entry for entry in load_recent() if recent_key(entry) != recent_key(item)]
+    try:
+        save_recent([item, *items])
     except OSError:
         pass  # only a convenience
 

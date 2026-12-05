@@ -45,7 +45,7 @@ DARK = dict(
 ICON_FONT = None
 GLYPHS = {"settings": "\ue713", "page": "\ue8a5", "results": "\ue9d5", "transcript": "\ue8bd",
           "translation": "\ue8c1", "history": "\ue81c", "ai": "\ue99a",
-          "more": "\ue712", "bell": "\uea8f"}
+          "more": "\ue712", "bell": "\uea8f", "trash": "\ue74d"}
 COPYRIGHT = "© 2026 sbaranau · MIT License"
 
 
@@ -130,6 +130,7 @@ def apply(root, font: str) -> SimpleNamespace:
     style.configure("Big.TButton", font=(font, 11, "bold"), padding=(16, 8))
     # As high as a Big.Accent.TButton, for secondary actions beside it.
     style.configure("Tall.TButton", font=(font, 10), padding=(16, 11))
+    style.configure("HistoryTrash.Toolbutton", font=(ICON_FONT or font, 13), padding=(4, 2))
     style.configure("Accent.TButton", font=(font, 10, "bold"))
     style.configure("Big.Accent.TButton", font=(font, 12, "bold"), padding=(20, 10))
     style.configure("Huge.Accent.TButton", font=(font, 14, "bold"), padding=(24, 14))
