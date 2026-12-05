@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.45 — 2026-12-05
+
+- Turn off live transcription to start recording audio while the recognition model is loading.
+  The recording can be transcribed after you stop.
+- Live transcription shows a loading indicator and an explanation beside the recording button.
+- The recording-only window fits the timer, audio meters and capture controls. On macOS,
+  screenshots of the main display and screen video are available in both recording modes
+  when the system supports capture.
+
 ## v1.44 — 2026-12-05
 
 - Choose the language of the AI summary in the processing window. It defaults to the recording's
