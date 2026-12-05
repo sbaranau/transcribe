@@ -904,7 +904,8 @@ class App:
         return {"split": flag(self.split), "count": self.count.get().strip() or "0", "check": flag(self.check),
                 "translate": flag(self.translate),
                 "target": self.after_targets[self.after_target.current()][0],
-                "check_translation": flag(self.check_translation), "summary": flag(self.summary)}
+                "check_translation": flag(self.check_translation), "summary": flag(self.summary),
+                "summary_language": "translation" if self.summary_language.current() == 1 else "original"}
 
     def change_interface(self, _event=None) -> None:
         code = list(ui_text.LANGUAGES)[self.interface.current()]
@@ -1702,14 +1703,23 @@ class App:
                                          values=[name for _, name in self.after_targets])
         self.after_target.current(next((i for i, (code, _) in enumerate(self.after_targets)
                                         if code == live_target), 0))
+        self.after_target.bind("<<ComboboxSelected>>", lambda _event: self.refresh_after())
         self.after_target.pack(side="left", padx=6)
         ttk.Label(line, text=t("win.translate_local"), style="Note.TLabel").pack(side="left", padx=4)
         self.check_translation_box = ttk.Checkbutton(frame, text=t("win.check_translation"),
                                                      variable=self.check_translation, command=self.refresh_after)
         self.check_translation_box.grid(row=7, column=0, columnspan=3, sticky="w", padx=(22, 0), pady=2)
-        self.summary_box = ttk.Checkbutton(frame, text=t("win.summary"), variable=self.summary,
+        self.summary_row = ttk.Frame(frame)
+        self.summary_row.grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 2))
+        self.summary_box = ttk.Checkbutton(self.summary_row, text=t("win.summary"), variable=self.summary,
                                            command=self.refresh_after)
-        self.summary_box.grid(row=8, column=0, columnspan=3, sticky="w", pady=(8, 2))
+        self.summary_box.pack(side="left")
+        self.summary_language = ttk.Combobox(
+            self.summary_row, state="disabled", width=28,
+            values=(t("win.summary_original"), t("win.summary_translated", language=self.after_target.get())))
+        self.summary_language.current(1 if last.get("summary_language") == "translation" else 0)
+        self.summary_language.bind("<<ComboboxSelected>>", lambda _event: self.refresh_after())
+        self.summary_language.pack(side="left", padx=(6, 0))
         # With one AI ready, the other one can still be connected (the wizard opens on it).
         self.other_ai_link = tk.Label(frame, text=t("win.install_other"), font=(FONT, 9, "underline"),
                                       foreground=C.link, cursor="hand2", takefocus=True)
@@ -1819,14 +1829,20 @@ class App:
             self.check.set(False)
         self.check_box.configure(state="normal" if can_check and ai_ready else "disabled")
         translate = self.translate.get()
-        self.after_target.configure(state="readonly" if translate else "disabled")
+        summary_language = self.summary_language.current()
+        self.summary_language.configure(
+            values=(t("win.summary_original"), t("win.summary_translated", language=self.after_target.get())),
+            state="readonly" if ai_ready and self.summary.get() else "disabled")
+        self.summary_language.current(summary_language)
+        translating_summary = ai_ready and self.summary.get() and summary_language == 1
+        self.after_target.configure(state="readonly" if translate or translating_summary else "disabled")
         if not (translate and ai_ready):
             self.check_translation.set(False)
         self.check_translation_box.configure(state="normal" if translate and ai_ready else "disabled")
         if not ai_ready:
             self.summary.set(False)
         self.summary_box.configure(state="normal" if ai_ready else "disabled")
-        for box in (self.check_box, self.check_translation_box, self.summary_box):
+        for box in (self.check_box, self.check_translation_box, self.summary_row):
             box.grid_remove() if self.ai_state == "none" else box.grid()
         missing = [engine for engine in ai_install.GUIDES if engine not in self.found_ai]
         if self.ai_state == "ready" and missing:
@@ -1950,6 +1966,8 @@ class App:
             argv = [self.session.txt_path, "--force"]
         if self.summary.get():
             argv.append("--summary")
+            if self.summary_language.current() == 1:
+                argv += ["--summary-language", self.after_targets[self.after_target.current()][0]]
             if self.files is None and getattr(self, "mention", None):
                 argv += ["--about-me", ", ".join(self.mention.names)]
         if self.translate.get():
@@ -2182,6 +2200,7 @@ class App:
         if locked:
             self.new_recording_button.configure(state="disabled")
             for widget in (self.redo_box, self.split_box, self.count_box, self.check_box, self.summary_box,
+                           self.summary_language,
                            self.translate_box, self.after_target, self.check_translation_box,
                            self.ai_choice, self.path_entry, self.try_button, self.delete_box):
                 widget.configure(state="disabled")

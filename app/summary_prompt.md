@@ -36,10 +36,8 @@ Work in two passes. First read the whole transcript from start to end and note e
 task and question in order. Then write the summary. Before you output it, check the transcript
 once more for dates, numbers and ideas you have not covered, and add them.
 
-Write the whole summary in Markdown, in the language the meeting was held in: the text, the
-section headings and the table header. If several languages were spoken, use the one spoken
-most. Use the sections below in this order, with their headings translated into the meeting's
-language (the Russian headings are given in brackets). Leave out a section that would be empty,
+Write the whole summary in Markdown. Use the sections below in this order and translate their
+headings into the requested summary language. Leave out a section that would be empty,
 except the dates section: if no dates or deadlines were mentioned, say so there in one line.
 
 # <short title saying what the meeting was about>

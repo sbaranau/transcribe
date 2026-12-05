@@ -144,9 +144,9 @@ def to_html(markdown: str) -> str:
     return "\n".join(out)
 
 
-def page(markdown: str, title: str, note: str = "") -> str:
+def page(markdown: str, title: str, note: str = "", *, language: str | None = None) -> str:
     """A whole HTML page; note is a small grey line under the title (who made the summary)."""
-    language = "ru" if re.search(r"[а-яё]", markdown, re.I) else "en"
+    language = language or ("ru" if re.search(r"[а-яё]", markdown, re.I) else "en")
     body = to_html(markdown)
     note_html = f'<div class="note">{html.escape(note)}</div>\n' if note else ""
     # The summary's own "# title" comes first; the note goes right after it.
@@ -155,15 +155,15 @@ def page(markdown: str, title: str, note: str = "") -> str:
         body = body[:end] + "\n" + note_html + body[end:]
     else:
         body = note_html + body
-    return (f'<!doctype html>\n<html lang="{language}">\n<head>\n<meta charset="utf-8">\n'
+    return (f'<!doctype html>\n<html lang="{html.escape(language, quote=True)}">\n<head>\n<meta charset="utf-8">\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f"<title>{html.escape(title)}</title>\n<style>{STYLE}</style>\n</head>\n<body><main>\n"
             f"{body}\n</main></body>\n</html>\n")
 
 
-def write(markdown: str, path: str, title: str, note: str = "") -> str:
+def write(markdown: str, path: str, title: str, note: str = "", *, language: str | None = None) -> str:
     """Writes the page to path (complete or not at all) and returns path."""
     with open(path + ".partial", "w", encoding="utf-8") as out:
-        out.write(page(markdown, title, note))
+        out.write(page(markdown, title, note, language=language))
     os.replace(path + ".partial", path)
     return path

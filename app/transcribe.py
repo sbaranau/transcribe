@@ -710,6 +710,12 @@ def summarize(txt_path: str, args, summary_path: str | None = None) -> bool:
     engine, location = args.ai_engine, args.ai_location
     with open(SUMMARY_PROMPT_FILE, encoding="utf-8") as prompt_file:
         prompt = prompt_file.read()
+    language = getattr(args, "summary_language", None)
+    if language:
+        prompt += f"\n\nWrite all summary content in {ui_text.LANGUAGES[language]}, including headings and table headers."
+    else:
+        prompt += ("\n\nWrite all summary content in the language spoken most in the meeting, "
+                   "including headings and table headers.")
     if getattr(args, "about_me", None):
         # The person who asked for the summary wants what concerns them at a glance.
         prompt += ("\n\nAdditionally, end the summary with a section headed (in the language of the "
@@ -732,7 +738,7 @@ def summarize(txt_path: str, args, summary_path: str | None = None) -> bool:
 
     name = os.path.basename(txt_path)
     summary_html.write(text, summary_path, title=os.path.splitext(name)[0],
-                       note=t("summary.note", name=name, ai=ai_engines.title(engine)))
+                       note=t("summary.note", name=name, ai=ai_engines.title(engine)), language=language)
     print(f"Summary done in {format_clock(time.time() - started)}: {summary_path}", flush=True)
     return True
 
@@ -970,6 +976,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", action="store_true",
                         help="also write <name>.summary.html with an AI (sends the transcript to it, "
                              "unless it is a local model); made from the checked text if there is one")
+    parser.add_argument("--summary-language", choices=translator.LANGUAGES,
+                        help="output language for --summary (default: the meeting's main language)")
     parser.add_argument("--about-me", default=None, metavar="NAMES",
                         help="with --summary: the names you are called by (comma separated); the "
                              "summary ends with what concerns you")
