@@ -9,7 +9,7 @@ For each audio/video input it writes, into a subfolder named <name> next to the 
     <name>.txt          full transcript in paragraphs, each starting with [hh:mm:ss] and, with
                         --speakers, the speaker label
     <name>.srt          subtitles timed by the spoken words (with --srt)
-    <name>.summary.md   structured summary made by an AI (with --summary): Claude Code, ChatGPT
+    <name>.summary.html structured summary made by an AI (with --summary): Claude Code, ChatGPT
                         through the Codex CLI, or a local model server (see ai_engines.py)
     <name>.<lang>.txt   local machine translation into en, de or ru (with --translate, see
                         translator.py); <name>.<lang>.checked.txt with --check-translation
@@ -43,6 +43,7 @@ import numpy as np
 import ai_engines
 import checker
 import screenshots
+import summary_html
 import translation_checker
 import translator
 import ui_text
@@ -704,7 +705,8 @@ def transcribe_file(model, path: str, args) -> str:
 
 
 def summarize(txt_path: str, args, summary_path: str | None = None) -> bool:
-    summary_path = summary_path or os.path.splitext(txt_path)[0] + ".summary.md"
+    """<name>.summary.html: the AI's Markdown summary as a page any browser opens."""
+    summary_path = summary_path or os.path.splitext(txt_path)[0] + ".summary.html"
     if os.path.exists(summary_path) and not args.force:
         print(f"Summary exists, kept: {summary_path} (--force redoes it)", flush=True)
         return True
@@ -731,10 +733,9 @@ def summarize(txt_path: str, args, summary_path: str | None = None) -> bool:
         print(f"Summary FAILED: {error}", file=sys.stderr)
         return False
 
-    with open(summary_path, "w", encoding="utf-8") as summary_file:
-        summary_file.write(f"<!-- Summary of {os.path.basename(txt_path)}, made by {ai_engines.title(engine)}; "
-                           f"check it against the transcript. -->\n\n")
-        summary_file.write(text + "\n")
+    name = os.path.basename(txt_path)
+    summary_html.write(text, summary_path, title=os.path.splitext(name)[0],
+                       note=t("summary.note", name=name, ai=ai_engines.title(engine)))
     print(f"Summary done in {format_clock(time.time() - started)}: {summary_path}", flush=True)
     return True
 
@@ -894,7 +895,7 @@ def after_transcript(txt_path: str, args) -> bool:
     if args.translate:
         ok = translate(source, base, args) and ok
     if args.summary:
-        ok = summarize(source, args, base + ".summary.md") and ok
+        ok = summarize(source, args, base + ".summary.html") and ok
     # Screenshots taken during the live mode (screenshots/ next to the recording): the texts
     # again as Markdown, with each screenshot after its paragraph.
     variants = [base + ".txt", base + ".checked.txt"]
@@ -970,7 +971,7 @@ def main(argv: list[str] | None = None) -> int:
                              "wrong speaker, into <name>.checked.txt (sends the transcript to it, "
                              "unless it is a local model)")
     parser.add_argument("--summary", action="store_true",
-                        help="also write <name>.summary.md with an AI (sends the transcript to it, "
+                        help="also write <name>.summary.html with an AI (sends the transcript to it, "
                              "unless it is a local model); made from the checked text if there is one")
     parser.add_argument("--about-me", default=None, metavar="NAMES",
                         help="with --summary: the names you are called by (comma separated); the "

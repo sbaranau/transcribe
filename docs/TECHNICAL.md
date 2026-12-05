@@ -374,7 +374,7 @@ when it is known, and check the labels where people talk at once.
 
 Existing results are kept: a recording whose `<name>.txt` exists is not transcribed again (so
 hand corrections survive; with `--summary` only a missing summary is made from that `.txt`),
-and an existing `<name>.summary.md` is not redone. `--force` overwrites. The transcript is
+and an existing `<name>.summary.html` is not redone. `--force` overwrites. The transcript is
 written to `<name>.txt.partial` and renamed when complete, so an interrupted run leaves no
 half transcript behind.
 
@@ -417,7 +417,7 @@ For a `.txt` input, the summary is written next to that `.txt`.
 - `<name>.checked.txt` (with `--check`): the transcript with names and corrected speaker labels.
 - `<name>.<lang>.txt` (with `--translate`): the local translation, same paragraphs and timestamps;
   `<name>.<lang>.checked.txt` with `--check-translation`.
-- `<name>.summary.md` (made from the checked text if there is one): In short, Main ideas (every idea, proposal, argument and number, grouped
+- `<name>.summary.html` (made from the checked text if there is one): In short, Main ideas (every idea, proposal, argument and number, grouped
   by topic), Decisions, Tasks (what, who, due, timestamp), Dates and deadlines (every date
   reference, relative ones kept as said), Open questions, Topics by time. Every bullet has a
   timestamp; empty sections are left out except the dates. Written entirely in the meeting's

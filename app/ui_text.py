@@ -37,6 +37,9 @@ TEXTS = {
     "meeting.ru": ("Russian", "Russisch", "Русский"),
     "meeting.fr": ("French", "Französisch", "Французский"),
     "meeting.pl": ("Polish", "Polnisch", "Польский"),
+    "summary.note": ("Summary of {name}, made by {ai}; check it against the transcript.",
+                     "Zusammenfassung von {name}, erstellt von {ai}; prüfen Sie sie am Transkript.",
+                     "Выжимка из {name}, сделана {ai}; сверяйте её с расшифровкой."),
     "meeting.multi": ("Several languages", "Mehrere Sprachen", "Несколько языков"),
 
     # --- console questions (drop-files-here, --ask) ---------------------------------------------
@@ -228,6 +231,13 @@ TEXTS = {
     "win.advanced": ("Additional settings", "Weitere Einstellungen", "Дополнительные настройки"),
     "win.language": ("Meeting language:", "Sprache der Besprechung:", "Язык встречи:"),
     "win.microphone": ("Microphone (your voice):", "Mikrofon (Ihre Stimme):", "Микрофон (ваш голос):"),
+    "win.mic_default": ("System microphone (now: {name})", "Systemmikrofon (jetzt: {name})",
+                        "Системный микрофон (сейчас: {name})"),
+    "win.mic_recorded": ("Recorded now: {name}. If you speak into a headset, choose it before the next meeting.",
+                         "Aufgenommen wird: {name}. Wenn Sie in ein Headset sprechen, wählen Sie es vor der "
+                         "nächsten Besprechung.",
+                         "Сейчас записывается: {name}. Если вы говорите в гарнитуру, выберите её перед "
+                         "следующей встречей."),
     "win.no_microphone": ("Do not record the microphone", "Mikrofon nicht aufnehmen", "Не записывать микрофон"),
     "win.computer": ("Computer sound\n(the other side):", "Computerton\n(die anderen):",
                      "Звук компьютера\n(собеседники):"),
