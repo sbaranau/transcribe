@@ -39,6 +39,8 @@ import ai_install
 import live
 import mentions
 import paths
+import playback
+import result_view
 import screen_video
 import screenshots
 import theme
@@ -77,6 +79,7 @@ class App:
         # model; (model, hotwords) rebuilds the window while keeping an already loaded model.
         self.restart = False
         self.processing = None  # the child process of the full processing while it runs
+        self.result_playback = playback.Playback()
         self.live_translator = None
         self.translation_prepare_id = 0
         self.translation_loading = False
@@ -106,6 +109,7 @@ class App:
         self.history_source_valid = True
         self.model_loading = False
         self.model_error = False
+        self.model_stage = ("loading", 0, 0)
         self.pending_update = None
         self.text_size = 13
         self.base_folder = os.path.join(live.documents_folder(), "Transcripts")
@@ -434,10 +438,14 @@ class App:
         ttk.Checkbutton(frame, text=t("win.live_transcription"), variable=self.live_transcription,
                         command=self.refresh_recording_mode).grid(row=10, column=0, columnspan=2, sticky="w")
         self.model_progress = ttk.Progressbar(frame, mode="indeterminate", length=200)
-        self.start_button = ttk.Button(frame, text=t("win.start"), style="Huge.Accent.TButton",
+        start_actions = ttk.Frame(frame)
+        start_actions.grid(row=13, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        self.start_button = ttk.Button(start_actions, text=t("win.start"), style="Huge.Accent.TButton",
                                        command=self.start, state="disabled")
-        self.start_button.grid(row=13, column=0, columnspan=2, sticky="w", pady=(10, 2), ipadx=40)
+        self.start_button.pack(side="left", ipadx=40)
         self.model_note = ttk.Label(frame, wraplength=660)
+        self.record_now_button = ttk.Button(start_actions, text=t("win.record_now"), command=self.start_without_transcription)
+        self.retry_model_button = ttk.Button(frame, text=t("win.retry_model"), command=self.start_model_loading)
         self.live_setup_options = frame.grid_slaves(row=1) + frame.grid_slaves(row=4)
         return frame
 
@@ -583,6 +591,7 @@ class App:
     def show_home(self) -> None:
         self.screen = "home"
         self.model_progress.stop()
+        self.model_progress.grid_remove()
         self.stop_probe()
         for widget in (self.back_bar, self.setup_frame, self.text_frame):
             widget.pack_forget()
@@ -759,7 +768,14 @@ class App:
     def start_model_loading(self) -> None:
         self.model_error = False
         self.model_loading = True
+        self.model_stage = ("loading", 0, 0)
         threading.Thread(target=self.load_model, daemon=True).start()
+        self.refresh_start_button()
+
+    def start_without_transcription(self) -> None:
+        self.live_transcription.set(False)
+        self.refresh_recording_mode()
+        self.start()
 
     def refresh_recording_mode(self) -> None:
         enabled = self.live_transcription.get()
@@ -874,17 +890,32 @@ class App:
         waiting = live_enabled and self.model_loading
         ready = not live_enabled or (self.model is not None and not self.translation_loading)
         self.start_button.configure(state="normal" if ready else "disabled")
-        self.model_progress.stop()
-        self.model_progress.grid_remove()
+        stage, done, total = self.model_stage
         self.model_note.grid_remove()
+        self.record_now_button.pack_forget()
+        self.retry_model_button.grid_remove()
+        if not waiting:
+            self.model_progress.stop()
+            self.model_progress.grid_remove()
         if waiting:
+            self.record_now_button.pack(side="left", padx=(12, 0))
+            if stage == "download" and total:
+                self.model_progress.stop()
+                self.model_progress.configure(mode="determinate", maximum=total, value=min(done, total))
+                note = t("win.model_download_progress", done=done // 1_000_000, total=total // 1_000_000)
+            else:
+                if not self.model_progress.grid_info() or str(self.model_progress.cget("mode")) != "indeterminate":
+                    self.model_progress.configure(mode="indeterminate", maximum=100, value=0)
+                    self.model_progress.start(12)
+                note = t("win.model_download") if stage == "download" else t("win.loading")
             self.model_progress.grid(row=12, column=0, columnspan=2, sticky="w", pady=(6, 0))
-            self.model_progress.start(12)
-            self.model_note.configure(text=t("win.model_wait"), foreground=C.text)
+            self.model_note.configure(text=note, foreground=C.text)
             self.model_note.grid(row=11, column=0, columnspan=2, sticky="w", pady=(6, 0))
         elif live_enabled and self.model_error:
             self.model_note.configure(text=t("win.model_wait_failed"), foreground=RED)
             self.model_note.grid(row=11, column=0, columnspan=2, sticky="w", pady=(6, 0))
+            self.retry_model_button.grid(row=12, column=0, sticky="w", pady=(6, 0))
+            self.record_now_button.pack(side="left", padx=(12, 0))
         key = "win.ready" if ready else "win.model_failed" if self.model_error else (
             "win.loading" if waiting else "win.translate_loading")
         self.status.configure(text=t(key), foreground=GREEN if ready else RED if self.model_error else GREY)
@@ -1175,7 +1206,9 @@ class App:
         # Its messages go to the console; redirecting stdout here would swallow everything the
         # other threads print meanwhile, since the redirect is process-wide.
         try:
-            model, hotwords = live.load_whisper(self.args, lambda line: print(line, flush=True))
+            model, hotwords = live.load_whisper(
+                self.args, lambda line: print(line, flush=True),
+                on_progress=lambda stage, done=0, total=0: self.events.put(("model_progress", (stage, done, total))))
             self.events.put(("model", (model, hotwords, "")))
         except Exception as error:
             self.events.put(("model_failed", str(error)))
@@ -1727,8 +1760,21 @@ class App:
                       wraplength=760).grid(row=0, column=0, columnspan=3, sticky="w")
         ttk.Label(frame, text=t("win.files_intro") if file_mode else t("win.after_intro"),
                   wraplength=760).grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 10))
-        ttk.Label(frame, text=t("win.section_transcript"), style="Note.TLabel").grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=(0, 2))
+        presets = ttk.Frame(frame)
+        presets.grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        self.processing_advanced = False
+        self.preset_buttons = []
+        for preset in ("text", "translation", "summary"):
+            label = t("win.preset_" + preset)
+            if file_mode and not media:
+                if preset == "text":
+                    continue
+                label = t("win.preset_only_" + preset)
+            button = ttk.Button(presets, text=label, command=lambda selected=preset: self.apply_processing_preset(selected))
+            button.pack(side="left", padx=(0, 6))
+            self.preset_buttons.append(button)
+        self.after_advanced_button = ttk.Button(presets, command=self.toggle_processing_advanced)
+        self.after_advanced_button.pack(side="left")
 
         # The processing chosen last time is offered again; the AI steps once an AI is found.
         last = self.load_ui_settings("after")
@@ -1844,6 +1890,7 @@ class App:
         self.delete_box = ttk.Checkbutton(frame, text=t("win.delete_sound"), variable=self.delete_sound)
         if not file_mode:  # someone else's recording is never deleted from here
             self.delete_box.grid(row=13, column=0, columnspan=3, sticky="w", pady=(8, 2))
+        self.extra_processing_widgets = frame.grid_slaves(row=4) + frame.grid_slaves(row=13)
         buttons = ttk.Frame(frame)
         buttons.grid(row=14, column=0, columnspan=3, sticky="w", pady=(10, 0))
         self.run_button = ttk.Button(buttons, text=t("win.run"), style="Big.Accent.TButton",
@@ -1901,6 +1948,8 @@ class App:
         source_missing = self.history_item is not None and (
             not self.history_source_valid or not os.path.isfile(self.files[0]))
         self.run_button.configure(state="disabled" if source_missing else "normal")
+        for button in self.preset_buttons:
+            button.configure(state="disabled" if source_missing else "normal")
         if source_missing:
             self.status.configure(text=t("home.source_missing"), foreground=GREY)
         self.split_box.configure(state="normal" if redo else "disabled")
@@ -1908,6 +1957,10 @@ class App:
         # The AI options are usable only with an AI ready; while it is looked for they wait greyed
         # out, and when there is none they are not offered at all (no_ai_panel says what to do).
         ai_ready = self.ai_state == "ready"
+        advanced = self.processing_advanced
+        self.after_advanced_button.configure(text=("▾  " if advanced else "▸  ") + t("win.advanced"))
+        for widget in self.extra_processing_widgets:
+            widget.grid() if advanced else widget.grid_remove()
         can_check = redo and (self.split.get() or getattr(self, "is_call", False))
         if not (can_check and ai_ready):
             self.check.set(False)
@@ -1926,14 +1979,15 @@ class App:
         if not ai_ready:
             self.summary.set(False)
         self.summary_box.configure(state="normal" if ai_ready else "disabled")
-        for box in (self.check_box, self.check_translation_box, self.summary_row):
-            box.grid_remove() if self.ai_state == "none" else box.grid()
+        for box, visible in ((self.check_box, advanced), (self.check_translation_box, advanced),
+                             (self.summary_row, advanced or self.summary.get())):
+            box.grid() if visible and self.ai_state != "none" else box.grid_remove()
         missing = [engine for engine in ai_install.GUIDES if engine not in self.found_ai]
-        if self.ai_state == "ready" and missing:
+        if advanced and self.ai_state == "ready" and missing:
             self.other_ai_link.grid()
         else:
             self.other_ai_link.grid_remove()
-        if self.ai_state == "none":
+        if advanced and self.ai_state == "none":
             self.no_ai_panel.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(8, 2))
         else:
             self.no_ai_panel.grid_remove()
@@ -1946,10 +2000,33 @@ class App:
             self.ai_note.grid()
         else:
             self.ai_note.grid_remove()
-        if self.ai_state == "none":
+        if advanced and self.ai_state == "none":
             self.path_row.grid(row=11, column=0, columnspan=3, sticky="w", padx=(10, 0), pady=(2, 4))
         else:
             self.path_row.grid_remove()
+
+    def toggle_processing_advanced(self) -> None:
+        self.processing_advanced = not self.processing_advanced
+        self.refresh_after()
+        self.fit_height()
+
+    def apply_processing_preset(self, preset: str) -> None:
+        if preset == "summary" and self.ai_state != "ready":
+            self.processing_advanced = True
+            self.refresh_after()
+            self.fit_height()
+            if self.ai_state == "searching":
+                messagebox.showinfo(t("win.wait_title"), t("win.wait"), parent=self.root)
+            return
+        self.wanted_ai = None
+        if self.files is None:
+            self.redo.set(True)
+        for option in (self.split, self.check, self.check_translation, self.delete_sound):
+            option.set(False)
+        self.translate.set(preset == "translation")
+        self.summary.set(preset == "summary")
+        self.refresh_after()
+        self.fit_height()
 
     def show_ai(self, found: dict, left_out: dict) -> None:
         """Only tools that are installed and logged in are offered; the others are named with
@@ -2425,8 +2502,7 @@ class App:
                       # Made by versions before 1.42.
                       ("meeting.summary.md", "win.summary_file"), ("meeting.live.summary.md", "win.summary_file"),
                       ("mentions.txt", "win.mentions_file")]
-            if history_live:
-                names[4:4] = [("meeting.live.checked.txt", "win.checked_text"), ("meeting.live.txt", "win.text")]
+            names[4:4] = [("meeting.live.checked.txt", "win.checked_text"), ("meeting.live.txt", "win.text")]
             found, shown = [], []
             for name, key in names:
                 path = os.path.join(folder, name)
@@ -2467,7 +2543,14 @@ class App:
         tk.Label(panel, text=title, font=(FONT, 13, "bold"), foreground=RED if failed else GREEN,
                  background=background, anchor="w").pack(fill="x")
         several = len(groups) > 1
-        for name, results in groups:
+        if self.files is None:
+            recordings = [self.session.wav_path]
+        elif self.history_item is not None and self.history_item["kind"] == "live":
+            recordings = [recent_source(self.history_item)]
+        else:
+            recordings = self.files
+        for (name, results), recording in zip(groups, recordings, strict=True):
+            audio = recording if not recording.lower().endswith(".txt") and os.path.isfile(recording) else None
             if several:
                 tk.Label(panel, text=name, font=(FONT, 10, "bold"), background=background,
                          anchor="w").pack(fill="x", pady=(10, 2))
@@ -2475,12 +2558,16 @@ class App:
             line.pack(anchor="w", pady=(0 if several else 10, 0))
             for number, (key, path) in enumerate(results):
                 label = t("win.open", what=t(key))
+                if path.lower().endswith(".txt") or key in ("win.text_with_shots", "win.summary_file"):
+                    action = lambda p, kind=key, source=audio: self.view_transcript(p, kind, audio=source)
+                else:
+                    action = tool.open_path
                 if number == 0 and not several:
                     ttk.Button(line, text=label, style="Big.Accent.TButton",
-                               command=lambda p=path: tool.open_path(p)).pack(side="left", padx=(0, 8))
+                               command=lambda p=path, callback=action: callback(p)).pack(side="left", padx=(0, 8))
                 else:
                     ttk.Button(line, text=label, style="Tall.TButton" if not several else "TButton",
-                               command=lambda p=path: tool.open_path(p)).pack(side="left", padx=(0, 8))
+                               command=lambda p=path, callback=action: callback(p)).pack(side="left", padx=(0, 8))
             if not several:
                 ttk.Button(line, text=t("win.open_folder"), style="Tall.TButton",
                            command=self.open_folder).pack(side="left")
@@ -2506,6 +2593,142 @@ class App:
         panel.grid(row=17, column=0, columnspan=3, sticky="ew", pady=(10, 2))
         self.toggle_details(failed)
 
+    def view_transcript(self, path: str, kind: str = "win.text", *, audio: str | None = None) -> None:
+        try:
+            with open(path, encoding="utf-8-sig", errors="replace") as source:
+                content = source.read()
+        except OSError as error:
+            messagebox.showerror(t("win.error"), str(error), parent=self.root)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title(os.path.basename(path))
+        window.geometry("820x620")
+        window.minsize(630, 300)
+        body = ttk.Frame(window, padding=12)
+        body.pack(fill="both", expand=True)
+        toolbar = ttk.Frame(body)
+        toolbar.pack(fill="x", pady=(0, 8))
+        query = tk.StringVar(master=window)
+        ttk.Label(toolbar, text=t("win.find_transcript")).pack(side="left")
+        entry = ttk.Entry(toolbar, textvariable=query, width=20)
+        entry.pack(side="left", fill="x", expand=True, padx=6)
+        column, text = self.text_column(body)
+        column.pack(fill="both", expand=True)
+        text.configure(font=(FONT, self.text_size))
+        text.tag_configure("result_heading", font=(FONT, self.text_size + 3, "bold"))
+        text.tag_configure("result_emphasis", font=(FONT, self.text_size, "bold"))
+        text.tag_configure("result_italic", font=(FONT, self.text_size, "italic"))
+        result_view.insert_result(text, content, path, kind)
+        text.configure(state="disabled")
+        text.tag_configure("search_match", background=C.selection, foreground=C.text)
+        match = None
+
+        def find(direction: int = 0) -> str:
+            nonlocal match
+            text.tag_remove("search_match", "1.0", "end")
+            needle = query.get()
+            if not needle.strip():
+                match = None
+                status.configure(text="")
+                return "break"
+            backwards = direction < 0
+            boundary = "end" if backwards else "1.0"
+            start = boundary
+            if direction and match:
+                start = match[0] if backwards else match[1]
+            count = tk.IntVar(master=window)
+            hit = text.search(needle, start, nocase=True, backwards=backwards, count=count)
+            if not hit and start != boundary:
+                hit = text.search(needle, boundary, nocase=True, backwards=backwards, count=count)
+            if not hit:
+                match = None
+                status.configure(text=t("win.transcript_no_match"))
+                return "break"
+            match = hit, text.index(f"{hit} + {count.get()} chars")
+            text.tag_add("search_match", *match)
+            text.see(hit)
+            status.configure(text="")
+            return "break"
+
+        def focus_search(_event=None) -> str:
+            entry.focus_set()
+            entry.selection_range(0, "end")
+            return "break"
+
+        def copy() -> None:
+            selected = text.tag_ranges("sel")
+            window.clipboard_clear()
+            window.clipboard_append(text.get(*selected) if selected else text.get("1.0", "end-1c"))
+
+        ttk.Button(toolbar, text=t("win.transcript_previous"), command=lambda: find(-1)).pack(side="left")
+        ttk.Button(toolbar, text=t("win.transcript_next"), command=lambda: find(1)).pack(side="left", padx=4)
+        ttk.Button(toolbar, text=t("win.copy"), command=copy).pack(side="left")
+        footer = ttk.Frame(body)
+        footer.pack(fill="x", before=column, side="bottom", pady=(8, 0))
+        status = ttk.Label(footer, style="Note.TLabel")
+        status.pack(side="left")
+        ttk.Button(footer, text=t("win.open_result_file"), command=lambda: tool.open_path(path)).pack(side="right")
+        if audio:
+            self.add_playback_controls(window, text, footer, audio)
+        query.trace_add("write", lambda *_args: find())
+        entry.bind("<Return>", lambda _event: find(1))
+        entry.bind("<Shift-Return>", lambda _event: find(-1))
+        window.bind("<Control-f>", focus_search)
+        if sys.platform == "darwin":
+            window.bind("<Command-f>", focus_search)
+        focus_search()
+
+    def add_playback_controls(self, window, text, footer, audio: str) -> None:
+        active = None
+        poll_id = None
+        state = ttk.Label(footer, style="Note.TLabel")
+
+        def cancel() -> None:
+            nonlocal active, poll_id
+            if poll_id is not None:
+                window.after_cancel(poll_id)
+                poll_id = None
+            if active is not None:
+                active.set()
+                active = None
+
+        def stop() -> None:
+            cancel()
+            state.configure(text=t("win.playback_hint"))
+            stop_button.configure(state="disabled")
+
+        stop_button = ttk.Button(footer, text=t("win.stop_playback"), command=stop, state="disabled")
+
+        def play(seconds: int) -> str:
+            nonlocal active, poll_id
+            cancel()
+            finished = queue.SimpleQueue()
+            active = self.result_playback.play(audio, seconds, finished.put)
+            state.configure(text=t("win.playing_from", time=tool.format_clock(seconds)))
+            stop_button.configure(state="normal")
+
+            def poll() -> None:
+                nonlocal poll_id
+                poll_id = None
+                try:
+                    error = finished.get_nowait()
+                except queue.Empty:
+                    poll_id = window.after(100, poll)
+                    return
+                stop()
+                if error:
+                    messagebox.showwarning(t("win.error"), t("win.playback_failed", error=error), parent=window)
+
+            poll_id = window.after(100, poll)
+            return "break"
+
+        if result_view.bind_timestamps(text, play, C.link):
+            state.configure(text=t("win.playback_hint"))
+            state.pack(side="left", padx=(8, 0))
+            stop_button.pack(side="right", padx=(0, 6))
+            window.bind("<Destroy>", lambda event: cancel() if event.widget is window else None, add="+")
+
     def run_again(self) -> None:
         """Back from the results to the options, to run again with other choices."""
         self.done_panel.grid_remove()
@@ -2519,7 +2742,10 @@ class App:
         try:
             while True:
                 kind, data = self.events.get_nowait()
-                if kind == "model":
+                if kind == "model_progress":
+                    self.model_stage = data
+                    self.refresh_start_button()
+                elif kind == "model":
                     self.model_loading = False
                     if self.files is not None:
                         live.release_whisper(data[0])
@@ -2535,8 +2761,9 @@ class App:
                         continue
                     self.model_error = True
                     self.refresh_start_button()
-                    if self.screen == "live" and self.live_transcription.get():
-                        messagebox.showerror(t("win.error"), t("win.model_failed_text", error=data, setup=tool.SETUP_HINT))
+                    if self.screen == "live":
+                        self.fit_height()
+                    print(f"Model loading failed: {data}", flush=True)
                 elif kind == "final":
                     self.add_final(*data)
                 elif kind == "draft":

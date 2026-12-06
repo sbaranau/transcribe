@@ -646,7 +646,7 @@ class LiveSession:
 
 # --- shared helpers for the front ends ------------------------------------------------------------
 
-def load_whisper(args, report):
+def load_whisper(args, report, on_progress=None):
     def load_cpu():
         return tool.load_model(args.model, "cpu")
 
@@ -656,9 +656,11 @@ def load_whisper(args, report):
 
         if available_platform():
             try:
-                model = LiveMLX(load_cpu, report)
+                model = LiveMLX(load_cpu, report, on_progress=on_progress)
             except Exception as error:
                 report(f"MLX could not start ({error}). Using CTranslate2 on CPU.")
+                if on_progress is not None:
+                    on_progress("loading")
     if model is None:
         if args.cpu or sys.platform == "darwin":
             model = load_cpu()

@@ -19,7 +19,7 @@ def available_platform() -> bool:
 
 
 class LiveMLX:
-    def __init__(self, cpu_model, report):
+    def __init__(self, cpu_model, report, on_progress=None):
         import mlx.core as mx
         import mlx_whisper
         from huggingface_hub import snapshot_download
@@ -34,8 +34,28 @@ class LiveMLX:
         filenames = ("config.json", "weights.safetensors")
         if not all(os.path.isfile(os.path.join(self.model_path, name)) for name in filenames):
             report("Downloading Whisper large-v3-turbo for MLX (about 1.6 GB)...")
+            options = {}
+            if on_progress is not None:
+                from tqdm.auto import tqdm
+
+                class DownloadProgress(tqdm):
+                    def __init__(self, *args, **kwargs):
+                        # The Hub also reports network transfer. Use bytes written to the model,
+                        # since cached data can reduce the amount received over the network.
+                        self.tracks_model_size = kwargs.get("desc", "").startswith("Reconstructing")
+                        super().__init__(*args, **kwargs)
+
+                    def refresh(self, *args, **kwargs):
+                        if self.tracks_model_size and self.unit == "B" and self.total:
+                            on_progress("download", self.n, self.total)
+                        return super().refresh(*args, **kwargs)
+
+                on_progress("download")
+                options["tqdm_class"] = DownloadProgress
             snapshot_download(MODEL_REPO, revision=MODEL_REVISION, allow_patterns=filenames,
-                              local_dir=self.model_path)
+                              local_dir=self.model_path, **options)
+            if on_progress is not None:
+                on_progress("loading")
 
         self.load_cpu_model = cpu_model
         self.cpu_model = None
