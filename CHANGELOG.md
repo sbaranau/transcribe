@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.46 — 2026-12-06
+
+- Choose Text only, Text and translation, or Text and summary from the processing screen.
+- Model preparation shows whether the app is downloading or loading the model. You can retry
+  after a failure or start recording without live transcription.
+- Read and search transcripts, transcripts with screenshots, and AI summaries in the app.
+  Click a timestamp to play the original recording from that point.
+
 ## v1.45 — 2026-12-05
 
 - Turn off live transcription to start recording audio while the recognition model is loading.
