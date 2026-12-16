@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.47 — 2026-12-16
+
+- Recording starts in a smaller window with the transcript collapsed. The timer, audio meters,
+  and capture controls stay visible. The Stop button asks for confirmation before ending a recording.
+- Windows can record the main display and save an MP4 with the meeting audio.
+- Click a screenshot in the transcript to open it in the system image viewer.
+- History removes entries whose recording and results are both missing.
+
 ## v1.46 — 2026-12-06
 
 - Choose Text only, Text and translation, or Text and summary from the processing screen.
