@@ -128,6 +128,8 @@ def apply(root, font: str) -> SimpleNamespace:
     style.configure("TLabelframe.Label", font=(font, 11, "bold"), foreground=C.text)
     style.configure("Note.TLabel", foreground=C.muted, font=(font, 9))
     style.configure("Big.TButton", font=(font, 11, "bold"), padding=(16, 8))
+    style.configure("Recording.TButton", font=(font, 9), padding=(6, 3))
+    style.configure("RecordingStop.TButton", font=(font, 9, "bold"), padding=(6, 3))
     # As high as a Big.Accent.TButton, for secondary actions beside it.
     style.configure("Tall.TButton", font=(font, 10), padding=(16, 11))
     style.configure("HistoryTrash.Toolbutton", font=(ICON_FONT or font, 13), padding=(4, 2))

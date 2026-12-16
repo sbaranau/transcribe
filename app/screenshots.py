@@ -98,23 +98,52 @@ def capture(rect: tuple[int, int, int, int]) -> np.ndarray:
 
 def grab(rect, BITMAPINFOHEADER) -> np.ndarray:
     import ctypes
+    import ctypes.wintypes as wt
     user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+    user.GetDC.argtypes = [wt.HWND]
+    user.GetDC.restype = wt.HDC
+    user.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+    gdi.CreateCompatibleDC.argtypes = [wt.HDC]
+    gdi.CreateCompatibleDC.restype = wt.HDC
+    gdi.CreateCompatibleBitmap.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int]
+    gdi.CreateCompatibleBitmap.restype = wt.HBITMAP
+    gdi.SelectObject.argtypes = [wt.HDC, wt.HANDLE]
+    gdi.SelectObject.restype = wt.HANDLE
+    gdi.BitBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                          wt.HDC, ctypes.c_int, ctypes.c_int, wt.DWORD]
+    gdi.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p,
+                             ctypes.c_void_p, wt.UINT]
+    gdi.DeleteObject.argtypes = [wt.HANDLE]
+    gdi.DeleteDC.argtypes = [wt.HDC]
     left, top, right, bottom = rect
     width, height = right - left, bottom - top
     screen = user.GetDC(None)
-    memory = gdi.CreateCompatibleDC(screen)
-    bitmap = gdi.CreateCompatibleBitmap(screen, width, height)
+    if not screen:
+        raise OSError("the screen could not be opened")
+    memory = bitmap = None
     try:
-        gdi.SelectObject(memory, bitmap)
-        # SRCCOPY | CAPTUREBLT: layered windows (menus, tooltips, some call apps) are included.
-        if not gdi.BitBlt(memory, 0, 0, width, height, screen, left, top, 0x00CC0020 | 0x40000000):
-            raise OSError("the screen could not be read")
+        memory = gdi.CreateCompatibleDC(screen)
+        bitmap = gdi.CreateCompatibleBitmap(screen, width, height)
+        if not memory or not bitmap:
+            raise OSError("screen capture buffers could not be allocated")
+        previous = gdi.SelectObject(memory, bitmap)
+        if not previous:
+            raise OSError("the screen capture buffer could not be selected")
+        try:
+            # SRCCOPY | CAPTUREBLT includes layered windows such as menus and tooltips.
+            if not gdi.BitBlt(memory, 0, 0, width, height, screen, left, top, 0x00CC0020 | 0x40000000):
+                raise OSError("the screen could not be read")
+        finally:
+            gdi.SelectObject(memory, previous)
         header = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
         buffer = ctypes.create_string_buffer(width * height * 4)
-        gdi.GetDIBits(memory, bitmap, 0, height, buffer, ctypes.byref(header), 0)
+        if gdi.GetDIBits(memory, bitmap, 0, height, buffer, ctypes.byref(header), 0) != height:
+            raise OSError("the captured pixels could not be read")
     finally:
-        gdi.DeleteObject(bitmap)
-        gdi.DeleteDC(memory)
+        if bitmap:
+            gdi.DeleteObject(bitmap)
+        if memory:
+            gdi.DeleteDC(memory)
         user.ReleaseDC(None, screen)
     return np.frombuffer(buffer.raw, dtype=np.uint8).reshape(height, width, 4)[:, :, 2::-1].copy()
 

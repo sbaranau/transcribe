@@ -8,12 +8,12 @@ import screenshots
 import summary_html
 
 
-def insert_result(text, content: str, path: str, kind: str) -> None:
+def insert_result(text, content: str, path: str, kind: str, *, open_image=None) -> None:
     if kind == "win.summary_file":
         markup = summary_html.to_html(content) if path.lower().endswith(".md") else content
         ResultHTML(text, fragment=path.lower().endswith(".md")).feed(markup)
     elif kind == "win.text_with_shots":
-        insert_screenshots(text, content, os.path.dirname(path))
+        insert_screenshots(text, content, os.path.dirname(path), open_image)
     else:
         text.insert("end", content)
 
@@ -37,7 +37,7 @@ def bind_timestamps(text, play, colour: str) -> bool:
     return found
 
 
-def insert_screenshots(text, content: str, folder: str) -> None:
+def insert_screenshots(text, content: str, folder: str, open_image) -> None:
     text.screenshot_images = []
     for block in content.strip().split("\n\n"):
         picture = re.fullmatch(r"!\[([^\]]*)\]\(screenshots/([^/\\]+)\)", block)
@@ -46,12 +46,20 @@ def insert_screenshots(text, content: str, folder: str) -> None:
             text.insert("end", f"📷 {caption}\n", "result_emphasis")
             if screenshots.NAME.fullmatch(name):
                 try:
-                    image = tk.PhotoImage(master=text, file=os.path.join(folder, screenshots.FOLDER, name))
+                    path = os.path.join(folder, screenshots.FOLDER, name)
+                    image = tk.PhotoImage(master=text, file=path)
                     scale = max((image.width() + 599) // 600, (image.height() + 419) // 420)
                     if scale > 1:
                         image = image.subsample(scale)
                     text.screenshot_images.append(image)
-                    text.image_create("end", image=image)
+                    index = text.index("end-1c")
+                    text.image_create(index, image=image)
+                    if open_image is not None:
+                        tag = f"open_screenshot_{len(text.screenshot_images)}"
+                        text.tag_add(tag, index, f"{index} + 1 indices")
+                        text.tag_bind(tag, "<Enter>", lambda _event: text.configure(cursor="hand2"))
+                        text.tag_bind(tag, "<Leave>", lambda _event: text.configure(cursor=""))
+                        text.tag_bind(tag, "<Button-1>", lambda _event, file=path: open_image(file))
                     text.insert("end", "\n")
                 except tk.TclError:
                     pass  # The timestamp still identifies a missing screenshot.

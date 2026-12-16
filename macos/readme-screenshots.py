@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 RES = "/Applications/Live Transcription.app/Contents/Resources"
@@ -13,6 +14,12 @@ APP = os.path.join(RES, "app")
 DATA = os.path.expanduser("~/Library/Application Support/Live Transcription")
 OUT = os.path.expanduser("~/Desktop/live-transcription-shots")
 DEMO = os.path.join(OUT, "demo")
+CAPTURE_HELP = (
+    "Run this script in a logged-in macOS desktop session. In System Settings → "
+    "Privacy & Security → Screen & System Audio Recording, allow the app hosting "
+    "your shell (for example, Terminal), then quit and reopen it."
+)
+capture_error = None
 os.makedirs(DEMO, exist_ok=True)
 os.environ.update(TRANSCRIBE_DATA_DIR=DATA, TRANSCRIBE_CONFIG_DIR=DATA, HF_HOME=os.path.join(DATA, "huggingface"),
                   TRANSCRIBE_VERSION_FILE=os.path.join(RES, "VERSION"), HF_HUB_DISABLE_SYMLINKS_WARNING="1",
@@ -81,10 +88,29 @@ def init(self, *args, **kwargs):
 
     def shot(name):
         """The window with its title bar (about 28 points above the content on macOS)."""
+        global capture_error
         root.lift()
-        root.update()
+        root.update_idletasks()
         x, y, w, h = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
-        subprocess.Popen(["screencapture", "-x", "-R", f"{x},{y - 28},{w},{h + 28}", os.path.join(OUT, name)])
+        title_top = max(0, y - 28) if y >= 0 else y - 28
+        rect = f"{x},{title_top},{w},{y + h - title_top}"
+        try:
+            with tempfile.TemporaryDirectory(dir=OUT) as temporary:
+                image = os.path.join(temporary, name)
+                result = subprocess.run(
+                    ["/usr/sbin/screencapture", "-x", "-R", rect, image],
+                    capture_output=True, text=True, timeout=15,
+                )
+                if result.returncode or not os.path.isfile(image) or not os.path.getsize(image):
+                    raise OSError(result.stderr.strip() or "screencapture did not produce an image")
+                os.replace(image, os.path.join(OUT, name))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            capture_error = f"Capture failed for {name} (rectangle {rect}): {exc}\n{CAPTURE_HELP}"
+            self.stop_probe()
+            if self.processing is not None and self.processing.poll() is None:
+                live_gui.stop_process_tree(self.processing)
+            root.destroy()
+            return
         print("captured", name, flush=True)
 
     def home():
@@ -129,4 +155,6 @@ def init(self, *args, **kwargs):
 live_gui.App.__init__ = init
 sys.argv = ["transcribe.py", "--live", "--cpu"]
 transcribe.main()
+if capture_error is not None:
+    sys.exit(capture_error)
 print("Done:", OUT)

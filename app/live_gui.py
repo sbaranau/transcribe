@@ -212,19 +212,24 @@ class App:
     def build_header(self) -> None:
         """A coloured app bar with the title, the interface language, the "⋯" menu and, while
         recording, the timer; the state of the work in its own line below it."""
-        band = tk.Frame(self.root, background=C.header_bg, padx=20, pady=14)
+        band = self.header_band = tk.Frame(self.root, background=C.header_bg, padx=20, pady=14)
         band.pack(fill="x")
+        self.header_icon_label = None
         try:
             self.header_icon = tk.PhotoImage(file=os.path.join(ICONS, "live.png")).subsample(6)
-            tk.Label(band, image=self.header_icon, background=C.header_bg).pack(side="left", padx=(0, 14))
+            self.recording_icon = self.header_icon.subsample(2)
+            self.header_icon_label = tk.Label(band, image=self.header_icon, background=C.header_bg)
+            self.header_icon_label.pack(side="left", padx=(0, 14))
         except tk.TclError:
             pass  # no picture is no reason not to start
         title_box = tk.Frame(band, background=C.header_bg)
         title_box.pack(side="left")
-        tk.Label(title_box, text=t("win.title"), font=(FONT, 17, "bold"), background=C.header_bg,
-                 foreground=C.header_text).pack(anchor="w")
-        tk.Label(title_box, text=t("win.subtitle"), font=(FONT, 9), background=C.header_bg,
-                 foreground=C.header_muted).pack(anchor="w", pady=(1, 0))
+        self.header_title = tk.Label(title_box, text=t("win.title"), font=(FONT, 17, "bold"),
+                                     background=C.header_bg, foreground=C.header_text)
+        self.header_title.pack(anchor="w")
+        self.header_subtitle = tk.Label(title_box, text=t("win.subtitle"), font=(FONT, 9),
+                                        background=C.header_bg, foreground=C.header_muted)
+        self.header_subtitle.pack(anchor="w", pady=(1, 0))
         # Top right, before the recording only: a change rebuilds the window around the loaded
         # model, so it is usable once the model is there.
         self.interface_box = tk.Frame(band, background=C.header_bg)
@@ -400,11 +405,12 @@ class App:
             ttk.Label(line, text=t("win.shots_note"), style="Note.TLabel", wraplength=520).pack(anchor="w", pady=(2, 0))
             self.advanced_widgets.extend((screen_label, line))
         self.video_on = tk.BooleanVar(value=remembered.get("video") == "1")
-        if not self.screens and screen_video.supported():
+        if screen_video.supported():
+            video_row = 14 if self.screens else 6
             video_label = ttk.Label(frame, text=t("win.video_label"))
-            video_label.grid(row=6, column=0, sticky="nw", pady=(6, 3))
+            video_label.grid(row=video_row, column=0, sticky="nw", pady=(6, 3))
             line = ttk.Frame(frame)
-            line.grid(row=6, column=1, sticky="w", pady=3)
+            line.grid(row=video_row, column=1, sticky="w", pady=3)
             ttk.Checkbutton(line, text=t("win.video"), variable=self.video_on).pack(anchor="w")
             ttk.Label(line, text=t("win.video_note"), style="Note.TLabel", wraplength=520).pack(anchor="w", pady=(2, 0))
             self.advanced_widgets.extend((video_label, line))
@@ -559,6 +565,9 @@ class App:
                 name.bind(sequence, lambda _event, entry=item: self.open_recent(entry))
 
     def open_recent(self, item: dict) -> None:
+        if not recent_available(item):
+            self.refresh_recent()
+            return
         source = recent_source(item)
         if item["kind"] == "live" and not os.path.isfile(source):
             transcript = os.path.join(item["folder"], "meeting.live.txt")
@@ -608,7 +617,7 @@ class App:
         self.start_probe()
 
     def fit_height(self, *, compact: bool = False) -> None:
-        """Fit visible content, preserving the width and any maximised window."""
+        """Fit visible content, including the width of the compact recording window."""
         if self.root.state() != "normal":
             return
         self.root.update_idletasks()
@@ -616,7 +625,11 @@ class App:
                                                 self.root.winfo_screenheight() - 90))
         if compact or wanted > self.root.winfo_height():
             top = max(0, min(self.root.winfo_y(), self.root.winfo_screenheight() - wanted - 60))
-            self.root.geometry(f"{self.root.winfo_width()}x{wanted}+{self.root.winfo_x()}+{top}")
+            width = self.root.winfo_width()
+            if compact and self.screen == "recording":
+                width = max(self.root.minsize()[0], min(self.root.winfo_reqwidth() + 8,
+                                                        self.root.winfo_screenwidth() - 24))
+            self.root.geometry(f"{width}x{wanted}+{self.root.winfo_x()}+{top}")
 
     # --- recordings made elsewhere ----------------------------------------------------------------
 
@@ -1008,18 +1021,18 @@ class App:
         if self.has_computer_audio:
             meters.append(("computer", t("win.meter_computer")))
         for row, (key, title) in enumerate(meters):
-            ttk.Label(frame, text=title, width=16).grid(row=row, column=0, sticky="w")
-            canvas = tk.Canvas(frame, height=14, width=360, highlightthickness=0, background=C.track)
-            canvas.grid(row=row, column=1, sticky="w", pady=2)
-            bar = canvas.create_rectangle(0, 0, 0, 14, fill=GREEN, width=0)
+            ttk.Label(frame, text=title, width=16, style="Note.TLabel").grid(row=row, column=0, sticky="w")
+            canvas = tk.Canvas(frame, height=8, width=220, highlightthickness=0, background=C.track)
+            canvas.grid(row=row, column=1, sticky="w", pady=1)
+            bar = canvas.create_rectangle(0, 0, 0, 8, fill=GREEN, width=0)
             note = ttk.Label(frame, text="", style="Note.TLabel")
-            note.grid(row=row, column=2, sticky="w", padx=8)
+            note.grid(row=row, column=2, sticky="w", padx=5)
             self.meters[key] = (canvas, bar, note, [time.time()])
         self.mic_warning = tk.Label(
             frame, background=C.warn_bg, foreground=C.warn_text, font=(FONT, 10), justify="left",
-            anchor="w", padx=10, pady=6, wraplength=820,
+            anchor="w", padx=6, pady=3, wraplength=480,
             text=t("win.mic_warning"))
-        self.recording_note = ttk.Label(frame, style="Note.TLabel", wraplength=690, justify="left")
+        self.recording_note = ttk.Label(frame, style="Note.TLabel", wraplength=480, justify="left")
         return frame
 
     def build_text(self) -> ttk.Frame:
@@ -1154,19 +1167,20 @@ class App:
 
     def build_controls(self) -> ttk.Frame:
         frame = ttk.Frame(self.root)
-        self.stop_button = ttk.Button(frame, text=t("win.stop"), style="Big.TButton", command=self.stop)
+        self.stop_button = ttk.Button(frame, text=t("win.stop"), style="RecordingStop.TButton", command=self.stop)
         self.stop_button.pack(side="left")
         if self.screens or sys.platform == "darwin":
-            self.shot_button = ttk.Button(frame, text=t("win.shot"), command=self.take_screenshot)
-            self.shot_button.pack(side="left", padx=(12, 0))
+            self.shot_button = ttk.Button(frame, text=t("win.shot"), style="Recording.TButton", command=self.take_screenshot)
+            self.shot_button.pack(side="left", padx=(4, 0))
             self.shot_note = ttk.Label(frame, text="", style="Note.TLabel")
-            self.shot_note.pack(side="left", padx=(6, 0))
+            self.shot_note.pack(side="left", padx=(3, 0))
         if screen_video.supported():
-            self.video_button = ttk.Button(frame, text=t("win.video_start"), command=self.toggle_video)
-            self.video_button.pack(side="left", padx=(12, 0))
+            self.video_button = ttk.Button(frame, text=t("win.video_start"), style="Recording.TButton", command=self.toggle_video)
+            self.video_button.pack(side="left", padx=(4, 0))
         self.video_note = ttk.Label(frame, text="", style="Note.TLabel")
-        self.video_note.pack(side="left", padx=(6, 0))
-        ttk.Button(frame, text=t("win.open_folder"), command=self.open_folder).pack(side="left", padx=(12, 0))
+        self.video_note.pack(side="left", padx=(3, 0))
+        ttk.Button(frame, text=t("win.open_folder"), style="Recording.TButton",
+                   command=self.open_folder).pack(side="left", padx=(4, 0))
         self.text_controls = ttk.Frame(frame)
         ttk.Button(self.text_controls, text=t("win.copy"), command=self.copy_text).pack(side="left", padx=(6, 0))
         ttk.Button(self.text_controls, text="A+", width=3, style="Toolbutton",
@@ -1174,7 +1188,25 @@ class App:
         ttk.Button(self.text_controls, text="A−", width=3, style="Toolbutton",
                    command=lambda: self.change_size(-1)).pack(side="right", padx=(0, 4))
         self.translation_view_button = ttk.Button(frame, command=self.toggle_translation_column)
+        self.transcript_view_button = ttk.Button(self.page_row, text=t("win.show_live_text"), style="Recording.TButton",
+                                                 command=self.toggle_recording_transcript)
         return frame
+
+    def toggle_recording_transcript(self) -> None:
+        if self.stop_button.instate(["disabled"]):
+            return
+        if self.text_frame.winfo_manager():
+            self.text_frame.pack_forget()
+            self.text_controls.pack_forget()
+            self.transcript_view_button.configure(text=t("win.show_live_text"))
+            self.root.minsize(480, 1)
+            self.fit_height(compact=True)
+        else:
+            self.root.minsize(720, 1)
+            self.text_controls.pack(side="left", fill="x", expand=True)
+            self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+            self.transcript_view_button.configure(text=t("win.hide_live_text"))
+            self.fit_height()
 
     def apply_text_size(self) -> None:
         for text in (self.text, self.translation_text):
@@ -1264,19 +1296,26 @@ class App:
             self.start_probe()
             return
         self.screen = "recording"
+        self.header_band.configure(padx=8, pady=4)
+        self.header_title.configure(font=(FONT, 13, "bold"))
+        self.header_subtitle.pack_forget()
+        if self.header_icon_label is not None:
+            self.header_icon_label.configure(image=self.recording_icon)
+            self.header_icon_label.pack_configure(padx=(0, 6))
+        self.timer.configure(font=(FONT, 12, "bold"))
+        self.page_row.configure(padding=(8, 3, 8, 2))
+        self.status.configure(padx=6, pady=1)
         self.back_bar.pack_forget()
         self.setup_frame.pack_forget()
         self.interface_box.pack_forget()  # the interface language is chosen before the recording
         self.text_frame.pack_forget()
-        self.meters_frame.pack(fill="x", padx=14, pady=(0, 6))
+        self.meters_frame.pack(fill="x", padx=8, pady=(0, 3))
         # Packed from the bottom first, so the buttons stay visible however long the text is.
-        self.controls_frame.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
+        self.controls_frame.pack(side="bottom", fill="x", padx=8, pady=(0, 5))
         if live_enabled:
-            self.text_controls.pack(side="left", fill="x", expand=True)
-            self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
-        else:
-            self.root.minsize(720, 1)
-            self.fit_height(compact=True)
+            self.transcript_view_button.pack(side="left")
+        self.root.minsize(480, 1)
+        self.fit_height(compact=True)
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.mark_set("draft", "end-1c")
@@ -1380,6 +1419,8 @@ class App:
         self.shot_count += 1
         self.shot_note.configure(text=t("win.shots_count", n=self.shot_count))
         self.pending_shots.append((seconds, path))
+        if not self.text_frame.winfo_manager():
+            self.fit_height(compact=True)
 
     def add_shot_marks(self, before: float | None) -> None:
         """The marks of the screenshots taken before `before` (all when None), as their own lines
@@ -1399,13 +1440,15 @@ class App:
     def stop(self) -> None:
         if not self.session or self.session.stopping.is_set():
             return  # a second click while stopping does nothing
+        if not ask_yes_no(self.root, t("win.recording_title"), t("win.stop_question"), default=False):
+            return
         self.stop_button.configure(text=t("win.stopping_short"), state="disabled")
         for recorder in self.videos:
             recorder.stop()
         self.status.configure(text=t("win.stopping"), foreground=GREY)
         if not self.live_transcription.get():
             self.stop_stage_phrases.configure(text=t("win.stage_save_recording"))
-        if self.live_transcription.get():
+        if self.text_frame.winfo_manager():
             self.stopping_overlay.place(in_=self.text_frame, relx=0.5, rely=0.5, anchor="center")
         else:
             self.stopping_overlay.pack(fill="x", padx=14, pady=(4, 8))
@@ -1635,7 +1678,7 @@ class App:
             self.mic_warning.grid(row=2, column=0, columnspan=3, sticky="we", pady=(4, 2))
         else:
             self.mic_warning.grid_remove()
-        if not self.live_transcription.get():
+        if not self.text_frame.winfo_manager():
             self.fit_height(compact=True)
             return
         self.root.update_idletasks()  # the text area changes height; keep following the end
@@ -1643,7 +1686,7 @@ class App:
             self.text.see("end")
 
     def add_info(self, message: str) -> None:
-        if self.screen == "recording" and not self.live_transcription.get():
+        if self.screen == "recording" and not self.text_frame.winfo_manager():
             self.recording_note.configure(text=message)
             self.recording_note.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
             self.fit_height(compact=True)
@@ -1681,12 +1724,22 @@ class App:
         self.root.minsize(720, 520)
         media = [path for path in self.files if os.path.isfile(path) and not path.lower().endswith(".txt")] if file_mode else []
         self.screen = "results"
+        self.header_band.configure(padx=20, pady=14)
+        self.header_title.configure(font=(FONT, 17, "bold"))
+        self.header_subtitle.pack(anchor="w", pady=(1, 0))
+        if self.header_icon_label is not None:
+            self.header_icon_label.configure(image=self.header_icon)
+            self.header_icon_label.pack_configure(padx=(0, 14))
+        self.timer.configure(font=(FONT, 15, "bold"))
+        self.page_row.configure(padding=(20, 12, 20, 2))
+        self.status.configure(padx=10, pady=3)
         self.home_frame.pack_forget()
         self.back_bar.pack_forget()
         self.setup_frame.pack_forget()
         self.meters_frame.pack_forget()
         self.interface_box.pack_forget()
         self.controls_frame.pack_forget()
+        self.transcript_view_button.pack_forget()
         self.text_frame.pack_forget()
         if file_mode:
             self.status.configure(text=t("win.files_chosen", count=len(self.files)), foreground=GREEN)
@@ -2619,7 +2672,7 @@ class App:
         text.tag_configure("result_heading", font=(FONT, self.text_size + 3, "bold"))
         text.tag_configure("result_emphasis", font=(FONT, self.text_size, "bold"))
         text.tag_configure("result_italic", font=(FONT, self.text_size, "italic"))
-        result_view.insert_result(text, content, path, kind)
+        result_view.insert_result(text, content, path, kind, open_image=tool.open_path)
         text.configure(state="disabled")
         text.tag_configure("search_match", background=C.selection, foreground=C.text)
         match = None
@@ -3158,7 +3211,7 @@ class AiSetupDialog:
         self.app.search_ai()  # an AI installed meanwhile is offered right away
 
 
-def ask_yes_no(root, title: str, text: str) -> bool:
+def ask_yes_no(root, title: str, text: str, *, default: bool = True) -> bool:
     """A question with Yes and No in the interface language. The system's own dialog shows its
     buttons in the language of the system (macOS: in English, since the app has no translations
     of its own), next to a question in the interface language."""
@@ -3184,13 +3237,17 @@ def ask_yes_no(root, title: str, text: str) -> bool:
     yes.pack(side="left")
     window.protocol("WM_DELETE_WINDOW", lambda: close(False))
     window.bind("<Escape>", lambda _event: close(False))
-    window.bind("<Return>", lambda _event: close(True))
+    def confirm_from_keyboard(event):
+        close(default if event.widget not in (no, yes) else event.widget is yes)
+        return "break"
+
+    window.bind("<Return>", confirm_from_keyboard)
     window.update_idletasks()
     # Centred over the main window.
     x = root.winfo_rootx() + (root.winfo_width() - window.winfo_width()) // 2
     y = root.winfo_rooty() + (root.winfo_height() - window.winfo_height()) // 3
     window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
-    yes.focus_set()
+    (yes if default else no).focus_set()
     window.grab_set()
     root.wait_window(window)
     return answer[0]
@@ -3420,8 +3477,25 @@ def load_recent() -> list[dict]:
         return []
     if not isinstance(items, list):
         return []
-    return [item for item in items if isinstance(item, dict) and item.get("kind") in ("file", "live")
-            and all(isinstance(item.get(key), str) and item[key] for key in ("name", "folder"))][:RECENT_COUNT]
+    valid = [item for item in items if isinstance(item, dict) and item.get("kind") in ("file", "live")
+             and all(isinstance(item.get(key), str) and item[key] for key in ("name", "folder"))
+             and recent_available(item)]
+    if len(valid) != len(items):
+        try:
+            save_recent(valid)
+        except OSError:
+            pass
+    return valid[:RECENT_COUNT]
+
+
+def recent_available(item: dict) -> bool:
+    if os.path.isfile(recent_source(item)):
+        return True
+    base = recent_base(item)
+    suffixes = [suffix for suffix, _ in result_suffixes()]
+    if item["kind"] == "live":
+        suffixes += [".md", ".checked.md", ".live.md", *(".live" + suffix for suffix in suffixes)]
+    return any(os.path.isfile(base + suffix) for suffix in suffixes)
 
 
 def recent_key(item: dict) -> tuple:

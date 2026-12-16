@@ -1,9 +1,8 @@
-"""Screen video during the live mode (macOS): the main screen as an H.264 video, with the
+"""Screen video during the live mode: the main screen as an H.264 video, with the
 meeting's sound added after Stop, on the same clock as the transcript.
 
-- The picture is recorded by a small helper program (macos/screen-recorder, ScreenCaptureKit,
-  macOS 15 or later), built by setup.command or the release build into app/bin/screen-recorder.
-  This window is left out of the video, so it shows the call, not the text.
+- On macOS 15 or later the ScreenCaptureKit helper records the main display and excludes the
+  application window. Windows captures the main display using GDI and encodes it with PyAV.
 - The video can be started and stopped during the meeting; each piece is its own file:
   meeting.mp4, meeting-2.mp4, ...
 - After Stop, add_sound() writes meeting.mp4: the recorded picture, unchanged, with meeting.wav as
@@ -21,6 +20,7 @@ import platform
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from fractions import Fraction
 
@@ -39,8 +39,8 @@ def macos_version() -> tuple[int, ...]:
 
 
 def supported() -> bool:
-    """macOS 15 or later with the helper built."""
-    return sys.platform == "darwin" and macos_version() >= (15,) and os.access(HELPER, os.X_OK)
+    return sys.platform == "win32" or (
+        sys.platform == "darwin" and macos_version() >= (15,) and os.access(HELPER, os.X_OK))
 
 
 def build(report: Callable[[str], object] = print) -> bool:
@@ -89,15 +89,58 @@ class ScreenRecorder:
         self.process: subprocess.Popen[str] | None = None
         self.reader: threading.Thread | None = None
         self.stopping: bool = False
+        self.capture_stop = threading.Event()
+        self.capture_thread: threading.Thread | None = None
 
     def start(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        if sys.platform == "win32":
+            self.capture_thread = threading.Thread(target=self.capture_windows, daemon=True)
+            self.capture_thread.start()
+            return
         self.process = subprocess.Popen(
             [HELPER, self.path, "--fps", str(self.fps), "--exclude-pid", str(os.getpid())],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace")
         self.reader = threading.Thread(target=self.read_loop, daemon=True)
         self.reader.start()
+
+    def capture_windows(self) -> None:
+        import av
+        import screenshots
+
+        try:
+            rect = screenshots.monitors()[0]
+            with av.open(self.path, "w", format="mp4") as output:
+                try:
+                    stream = output.add_stream("libx264", rate=self.fps, options={"preset": "ultrafast", "tune": "zerolatency"})
+                except av.codec.codec.UnknownCodecError:
+                    stream = output.add_stream("mpeg4", rate=self.fps)
+                stream.width = (rect[2] - rect[0]) // 2 * 2
+                stream.height = (rect[3] - rect[1]) // 2 * 2
+                stream.pix_fmt = "yuv420p"
+                first_time = None
+                next_frame = 0
+                while not self.capture_stop.is_set():
+                    pixels = screenshots.capture(rect)
+                    now = time.monotonic()
+                    if first_time is None:
+                        first_time = now
+                        self.on_started()
+                        self.started.set()
+                    frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+                    frame.pts = max(next_frame, round((now - first_time) * self.fps))
+                    frame.time_base = Fraction(1, self.fps)
+                    next_frame = frame.pts + 1
+                    for packet in stream.encode(frame):
+                        output.mux(packet)
+                    self.capture_stop.wait(max(0, first_time + next_frame / self.fps - time.monotonic()))
+                if self.started.is_set():
+                    for packet in stream.encode():
+                        output.mux(packet)
+        except Exception as error:
+            self.error = str(error)
+            self.on_error(self.error)
 
     def read_loop(self) -> None:
         assert self.process is not None and self.process.stdout is not None
@@ -114,11 +157,14 @@ class ScreenRecorder:
     @property
     def running(self) -> bool:
         """Recording, and not asked to stop yet."""
+        if self.capture_thread is not None:
+            return self.capture_thread.is_alive() and not self.stopping
         return self.process is not None and self.process.poll() is None and not self.stopping
 
     def stop(self) -> None:
         """Asks the helper to finish the file; returns at once (wait() waits for it)."""
         self.stopping = True
+        self.capture_stop.set()
         if self.process and self.process.stdin and self.process.poll() is None:
             try:
                 self.process.stdin.write("stop\n")
@@ -128,6 +174,12 @@ class ScreenRecorder:
 
     def wait(self, timeout: float = 20) -> str | None:
         """The picture file once complete, or None when there is none."""
+        if self.capture_thread is not None:
+            self.stop()
+            self.capture_thread.join(timeout)
+            if not self.capture_thread.is_alive() and not self.error and self.started.is_set():
+                return self.path
+            return None
         if not self.process:
             return None
         self.stop()

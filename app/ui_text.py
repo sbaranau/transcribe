@@ -305,6 +305,10 @@ TEXTS = {
                        "секунду, этого хватает для слайдов и документов; это окно в видео не попадает. Видео "
                        "остаётся на этом компьютере. Предупредите участников, что экран записывается."),
     "win.video_on": ("🎥 video", "🎥 Video", "🎥 видео"),
+    "win.stop_question": ("Stop and save this recording?", "Aufnahme stoppen und speichern?",
+                          "Остановить и сохранить запись?"),
+    "win.show_live_text": ("Show transcript", "Transkript anzeigen", "Показать текст"),
+    "win.hide_live_text": ("Hide transcript", "Transkript ausblenden", "Скрыть текст"),
     "win.video_started": ("Screen video from {time}", "Bildschirmvideo ab {time}", "Видео экрана с {time}"),
     "win.video_stopped": ("Screen video stopped at {time}", "Bildschirmvideo bei {time} beendet",
                           "Видео экрана остановлено на {time}"),
