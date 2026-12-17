@@ -111,15 +111,15 @@ class App:
         self.model_error = False
         self.model_stage = ("loading", 0, 0)
         self.pending_update = None
-        self.text_size = 13
+        self.text_size = 11
         self.base_folder = os.path.join(live.documents_folder(), "Transcripts")
         if args.out_dir:
             self.base_folder = args.out_dir
 
         root.title(t("win.title"))
         set_icon(root)
-        root.geometry(f"900x{min(900, max(600, root.winfo_screenheight() - 90))}")
-        root.minsize(720, 520)
+        root.geometry(f"730x{min(560, root.winfo_screenheight() - 90)}")
+        root.minsize(640, 400)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         # Windows asks the window to end (an installer updating the app, logging off): Tk turns
         # WM_QUERYENDSESSION into this protocol. Ended without questions; a recording is saved.
@@ -212,7 +212,7 @@ class App:
     def build_header(self) -> None:
         """A coloured app bar with the title, the interface language, the "⋯" menu and, while
         recording, the timer; the state of the work in its own line below it."""
-        band = self.header_band = tk.Frame(self.root, background=C.header_bg, padx=20, pady=14)
+        band = self.header_band = tk.Frame(self.root, background=C.header_bg, padx=8, pady=5)
         band.pack(fill="x")
         self.header_icon_label = None
         try:
@@ -224,7 +224,7 @@ class App:
             pass  # no picture is no reason not to start
         title_box = tk.Frame(band, background=C.header_bg)
         title_box.pack(side="left")
-        self.header_title = tk.Label(title_box, text=t("win.title"), font=(FONT, 17, "bold"),
+        self.header_title = tk.Label(title_box, text=t("win.title"), font=(FONT, 14, "bold"),
                                      background=C.header_bg, foreground=C.header_text)
         self.header_title.pack(anchor="w")
         self.header_subtitle = tk.Label(title_box, text=t("win.subtitle"), font=(FONT, 9),
@@ -260,16 +260,16 @@ class App:
                               foreground=C.header_text)
         self.timer.pack(side="right", padx=(0, 8))
         # The state of the work (ready, recording, done...), below the bar in the window's colours.
-        self.page_row = ttk.Frame(self.root, padding=(20, 12, 20, 2))
+        self.page_row = ttk.Frame(self.root, padding=(8, 4, 8, 1))
         self.page_row.pack(fill="x")
         self.status = StatusPill(self.page_row)
         self.status.configure(text=t("win.loading"), foreground=GREY)
         self.status.pack(side="right")
 
     def build_setup(self) -> ttk.Frame:
-        frame = ttk.LabelFrame(self.root, padding=(16, 10, 16, 16))
+        frame = ttk.LabelFrame(self.root, padding=(7, 4, 7, 6))
         frame.configure(labelwidget=heading(frame, "settings", t("win.before")))
-        frame.columnconfigure(0, minsize=210)
+        frame.columnconfigure(0, minsize=165)
         frame.columnconfigure(1, weight=1)
         self.advanced_visible = False
         self.advanced_widgets = []
@@ -420,7 +420,7 @@ class App:
         folder_line = ttk.Frame(frame)
         folder_line.grid(row=7, column=1, sticky="ew", pady=3)
         self.folder_var = tk.StringVar(value=self.base_folder)
-        self.folder_entry = ttk.Entry(folder_line, textvariable=self.folder_var, width=52)
+        self.folder_entry = ttk.Entry(folder_line, textvariable=self.folder_var, width=43)
         self.folder_entry.pack(side="left", fill="x", expand=True)
         ttk.Button(folder_line, text=t("win.choose_folder"), command=self.choose_base_folder).pack(
             side="left", padx=(6, 0))
@@ -435,20 +435,20 @@ class App:
 
         notice = tk.Frame(frame, background=C.warn_bg, highlightthickness=1, highlightbackground=C.warn_border,
                           padx=10, pady=7)
-        notice.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(14, 4))
+        notice.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(8, 3))
         if theme.ICON_FONT:
             tk.Label(notice, text="\ue7ba", font=(theme.ICON_FONT, 11), background=C.warn_bg,
                      foreground=C.warn_text).pack(side="left", padx=(0, 8))
         tk.Label(notice, text=t("win.tell_people"), background=C.warn_bg, foreground=C.warn_text,
-                 font=(FONT, 10), anchor="w").pack(side="left", fill="x")
+                 font=(FONT, 9), anchor="w").pack(side="left", fill="x")
         ttk.Checkbutton(frame, text=t("win.live_transcription"), variable=self.live_transcription,
                         command=self.refresh_recording_mode).grid(row=10, column=0, columnspan=2, sticky="w")
         self.model_progress = ttk.Progressbar(frame, mode="indeterminate", length=200)
         start_actions = ttk.Frame(frame)
-        start_actions.grid(row=13, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        start_actions.grid(row=13, column=0, columnspan=2, sticky="w", pady=(6, 2))
         self.start_button = ttk.Button(start_actions, text=t("win.start"), style="Huge.Accent.TButton",
                                        command=self.start, state="disabled")
-        self.start_button.pack(side="left", ipadx=40)
+        self.start_button.pack(side="left", ipadx=24)
         self.model_note = ttk.Label(frame, wraplength=660)
         self.record_now_button = ttk.Button(start_actions, text=t("win.record_now"), command=self.start_without_transcription)
         self.retry_model_button = ttk.Button(frame, text=t("win.retry_model"), command=self.start_model_loading)
@@ -460,7 +460,7 @@ class App:
     def build_home(self) -> ttk.Frame:
         """Two equal ways in, so neither hides behind the other: a meeting now, or a recording
         made earlier. Below them the last results, to find a transcript again."""
-        frame = ttk.Frame(self.root, padding=(14, 8, 14, 10))
+        frame = ttk.Frame(self.root, padding=(6, 4, 6, 4))
         cards = ttk.Frame(frame)
         cards.pack(fill="x")
         cards.columnconfigure((0, 1), weight=1, uniform="card")
@@ -471,29 +471,29 @@ class App:
                   ("#1f6fc5", "#195ba3"), lambda: self.open_files(self.ask_files()))]
         for column, (icon, title, text, button, colours, command) in enumerate(specs):
             card = tk.Frame(cards, background=C.surface, highlightbackground=C.border,
-                            highlightthickness=1, padx=18, pady=16)
+                            highlightthickness=1, padx=8, pady=7)
             card.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if column == 0 else (6, 0))
             try:
                 image = tk.PhotoImage(file=os.path.join(ICONS, icon + ".png")).subsample(4)
                 self.home_images.append(image)
-                tile = tk.Frame(card, background=C.card_icon_bg, padx=12, pady=12)
+                tile = tk.Frame(card, background=C.card_icon_bg, padx=7, pady=7)
                 tile.pack(pady=(4, 10))
                 tk.Label(tile, image=image, background=C.card_icon_bg).pack()
             except tk.TclError:
                 pass  # no picture is no reason not to start
-            tk.Label(card, text=t(title), font=(FONT, 16, "bold"), background=C.surface,
+            tk.Label(card, text=t(title), font=(FONT, 12, "bold"), background=C.surface,
                      foreground=C.text).pack()
             # Three lines in both cards, so their buttons stay level in every language.
-            description = tk.Label(card, text=t(text), font=(FONT, 10), background=C.surface,
-                                   foreground=GREY, wraplength=330, justify="center", height=3, anchor="n")
-            description.pack(pady=(6, 12))
+            description = tk.Label(card, text=t(text), font=(FONT, 9), background=C.surface,
+                                   foreground=GREY, wraplength=280, justify="center", height=3, anchor="n")
+            description.pack(pady=(4, 7))
             if icon == "transcribe":
                 self.file_card_description = description
             primary_label(card, t(button), colours, command, size=13).pack(fill="x")
         ttk.Label(frame, text=f"Live Transcription {updates.current_version()}  ·  {theme.COPYRIGHT}",
-                  style="Note.TLabel").pack(side="bottom", anchor="w", pady=(12, 0))
+                  style="Note.TLabel").pack(side="bottom", anchor="w", pady=(7, 0))
         self.recent_frame = ttk.Frame(frame)
-        self.recent_frame.pack(fill="x", pady=(22, 0), padx=(0, 0))
+        self.recent_frame.pack(fill="x", pady=(7, 0), padx=(0, 0))
         return frame
 
     def enable_file_drop(self) -> None:
@@ -542,7 +542,7 @@ class App:
                 parts.append(tk.Label(row, text=symbol, font=(theme.ICON_FONT, 11), background=C.bg,
                                       foreground=C.muted))
                 parts[-1].pack(side="left", padx=(0, 8))
-            name = tk.Label(row, text=item["name"], font=(FONT, 10), foreground=C.link,
+            name = tk.Label(row, text=item["name"], font=(FONT, 9), foreground=C.link,
                             background=C.bg, takefocus=True)
             name.pack(side="left")
             ttk.Button(row, text=theme.glyph("trash") or "🗑", width=3, style="HistoryTrash.Toolbutton",
@@ -612,7 +612,7 @@ class App:
         self.screen = "live"
         self.home_frame.pack_forget()
         self.back_bar.pack(side="left")
-        self.setup_frame.pack(fill="x", padx=14, pady=(0, 8))
+        self.setup_frame.pack(fill="x", padx=8, pady=(0, 4))
         self.refresh_recording_mode()
         self.start_probe()
 
@@ -1029,7 +1029,7 @@ class App:
             note.grid(row=row, column=2, sticky="w", padx=5)
             self.meters[key] = (canvas, bar, note, [time.time()])
         self.mic_warning = tk.Label(
-            frame, background=C.warn_bg, foreground=C.warn_text, font=(FONT, 10), justify="left",
+            frame, background=C.warn_bg, foreground=C.warn_text, font=(FONT, 9), justify="left",
             anchor="w", padx=6, pady=3, wraplength=480,
             text=t("win.mic_warning"))
         self.recording_note = ttk.Label(frame, style="Note.TLabel", wraplength=480, justify="left")
@@ -1063,7 +1063,7 @@ class App:
         self.to_end = ttk.Button(left, text=t("win.to_end"), command=self.scroll_to_end)
         self.draft_bar = tk.Label(
             frame, background=C.draft_bg, foreground=C.muted, font=(FONT, 11, "italic"),
-            anchor="w", justify="left", padx=12, pady=8, wraplength=820)
+            anchor="w", justify="left", padx=8, pady=5, wraplength=660)
         # Shown immediately after Stop. Final Whisper chunks and a queued translation can take
         # tens of seconds, so a small status in the title bar is too easy to miss.
         self.stopping_overlay = tk.Frame(
@@ -1074,7 +1074,7 @@ class App:
             foreground=C.warn_text, font=(FONT, 14, "bold")).pack(pady=(0, 12))
         self.stop_stage_recorded = tk.Label(
             self.stopping_overlay, text="✓  " + t("win.stage_recorded"), background=C.warn_bg,
-            foreground=GREEN, font=(FONT, 11), anchor="w")
+            foreground=GREEN, font=(FONT, 9), anchor="w")
         self.stop_stage_recorded.pack(fill="x", pady=2)
         self.stop_stage_phrases = tk.Label(
             self.stopping_overlay, text="●  " + t("win.stage_phrases"), background=C.warn_bg,
@@ -1082,11 +1082,11 @@ class App:
         self.stop_stage_phrases.pack(fill="x", pady=2)
         self.stop_stage_translation = tk.Label(
             self.stopping_overlay, text="○  " + t("win.stage_translation"), background=C.warn_bg,
-            foreground=GREY, font=(FONT, 11), anchor="w")
+            foreground=GREY, font=(FONT, 9), anchor="w")
         self.stop_stage_translation.pack(fill="x", pady=2)
         self.stop_stage_video = tk.Label(
             self.stopping_overlay, text="○  " + t("win.stage_video"), background=C.warn_bg,
-            foreground=GREY, font=(FONT, 11), anchor="w")
+            foreground=GREY, font=(FONT, 9), anchor="w")
         self.stop_stage_video.pack(fill="x", pady=2)
         self.stopping_progress = ttk.Progressbar(
             self.stopping_overlay, mode="indeterminate", length=320)
@@ -1103,9 +1103,9 @@ class App:
             heading(column, icon, title).pack(anchor="w", padx=4, pady=(0, 6))
         # Tk on macOS inherits the system text colour even though this widget has an explicit
         # light background. In Dark Mode that produces white text on an almost white field.
-        text = tk.Text(column, wrap="word", font=(FONT, 13), padx=12, pady=10, relief="flat",
+        text = tk.Text(column, wrap="word", font=(FONT, 11), padx=6, pady=4, relief="flat",
                        background=C.field, foreground=C.text, insertbackground=C.text,
-                       selectbackground=C.selection, selectforeground=C.text, spacing3=4, height=8,
+                       selectbackground=C.selection, selectforeground=C.text, spacing3=3, width=52, height=8,
                        highlightthickness=1, highlightbackground=C.border, highlightcolor=C.border)
         # Scrolling by the person (not by new text) is told to the window as <<UserScroll>>.
         def scroll_command(*args) -> None:
@@ -1202,9 +1202,9 @@ class App:
             self.root.minsize(480, 1)
             self.fit_height(compact=True)
         else:
-            self.root.minsize(720, 1)
+            self.root.minsize(640, 1)
             self.text_controls.pack(side="left", fill="x", expand=True)
-            self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+            self.text_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4))
             self.transcript_view_button.configure(text=t("win.hide_live_text"))
             self.fit_height()
 
@@ -1297,7 +1297,7 @@ class App:
             return
         self.screen = "recording"
         self.header_band.configure(padx=8, pady=4)
-        self.header_title.configure(font=(FONT, 13, "bold"))
+        self.header_title.configure(font=(FONT, 12, "bold"))
         self.header_subtitle.pack_forget()
         if self.header_icon_label is not None:
             self.header_icon_label.configure(image=self.recording_icon)
@@ -1721,17 +1721,17 @@ class App:
         self.stopping_overlay.pack_forget()
         file_mode = self.files is not None
         compact = not file_mode and not self.live_transcription.get()
-        self.root.minsize(720, 520)
+        self.root.minsize(640, 400)
         media = [path for path in self.files if os.path.isfile(path) and not path.lower().endswith(".txt")] if file_mode else []
         self.screen = "results"
-        self.header_band.configure(padx=20, pady=14)
-        self.header_title.configure(font=(FONT, 17, "bold"))
+        self.header_band.configure(padx=8, pady=5)
+        self.header_title.configure(font=(FONT, 14, "bold"))
         self.header_subtitle.pack(anchor="w", pady=(1, 0))
         if self.header_icon_label is not None:
             self.header_icon_label.configure(image=self.header_icon)
             self.header_icon_label.pack_configure(padx=(0, 14))
         self.timer.configure(font=(FONT, 15, "bold"))
-        self.page_row.configure(padding=(20, 12, 20, 2))
+        self.page_row.configure(padding=(8, 4, 8, 1))
         self.status.configure(padx=10, pady=3)
         self.home_frame.pack_forget()
         self.back_bar.pack_forget()
@@ -1764,15 +1764,9 @@ class App:
         self.timer.configure(text="")
         gc.collect()
 
-        frame = ttk.LabelFrame(self.root, padding=12)
+        frame = ttk.LabelFrame(self.root, padding=5)
         frame.configure(labelwidget=heading(frame, "page" if file_mode else "results",
                                             (t("win.files_after") if file_mode else t("win.after")).strip()))
-        # Room for the options, the progress and some lines of the processing log below them.
-        screen_height = self.root.winfo_screenheight()
-        wanted = min(screen_height - 90, 1000)
-        if not compact and self.root.winfo_height() < wanted and self.root.state() == "normal":
-            top = max(0, min(self.root.winfo_y(), screen_height - wanted - 60))
-            self.root.geometry(f"{max(self.root.winfo_width(), 900)}x{wanted}+{self.root.winfo_x()}+{top}")
         self.after_frame = frame
         set_icon(self.root, recording=False)
         if self.pending_update:
@@ -1782,18 +1776,18 @@ class App:
         # order, so primary actions remain visible even at the minimum window height.
         footer = ttk.Frame(self.root)
         self.after_footer = footer
-        footer.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
+        footer.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
         ttk.Button(footer, text=t("win.close"), command=self.on_close).pack(side="right")
         self.new_recording_button = ttk.Button(
             footer, text=t("win.back_to_start") if file_mode else t("win.new_recording"),
             command=self.new_recording)
         self.new_recording_button.pack(side="right", padx=(0, 8))
-        frame.pack(fill="x", padx=14, pady=(0, 8))
+        frame.pack(fill="x", padx=8, pady=(0, 4))
         # The processing log, under "Details": shown on request and when something failed.
         self.log_frame, self.log_text = self.text_column(self.root)
         self.log_text.configure(font=(FONT, 9), foreground=C.text, height=10, state="disabled")
         if not file_mode and not compact:
-            self.text_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+            self.text_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         if file_mode:
             line = ttk.Frame(frame)
             line.grid(row=0, column=0, columnspan=3, sticky="ew")
@@ -1810,9 +1804,9 @@ class App:
             saved_message = (t("win.live_saved", path=self.session.txt_path) if self.live_transcription.get()
                              else t("win.recording_saved", path=self.session.wav_path))
             ttk.Label(frame, text=saved_message, style="Note.TLabel",
-                      wraplength=760).grid(row=0, column=0, columnspan=3, sticky="w")
+                      wraplength=650).grid(row=0, column=0, columnspan=3, sticky="w")
         ttk.Label(frame, text=t("win.files_intro") if file_mode else t("win.after_intro"),
-                  wraplength=760).grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 10))
+                  wraplength=650).grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 10))
         presets = ttk.Frame(frame)
         presets.grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, 6))
         self.processing_advanced = False
@@ -1854,7 +1848,7 @@ class App:
             self.file_language.current(0)
             self.file_language.pack(side="left", padx=6)
         elif file_mode:
-            ttk.Label(frame, text=t("win.transcripts_only"), style="Note.TLabel", wraplength=760).grid(
+            ttk.Label(frame, text=t("win.transcripts_only"), style="Note.TLabel", wraplength=650).grid(
                 row=3, column=0, columnspan=3, sticky="w", pady=2)
         call = len(self.session.streams) >= 2 if hasattr(self.session, "streams") else False
         self.is_call = call  # a call has "Вы" / "Собеседники" labels even without the separation
@@ -1911,27 +1905,27 @@ class App:
         self.ai_row = ttk.Frame(frame)
         self.ai_row.grid(row=9, column=0, columnspan=3, sticky="w", padx=(22, 0), pady=(4, 2))
         ttk.Label(self.ai_row, text=t("win.ai")).pack(side="left")
-        self.ai_choice = ttk.Combobox(self.ai_row, state="disabled", width=52)
+        self.ai_choice = ttk.Combobox(self.ai_row, state="disabled", width=43)
         self.ai_choice.pack(side="left", padx=6)
-        self.ai_note = ttk.Label(frame, text=t("win.searching"), style="Note.TLabel", wraplength=760)
+        self.ai_note = ttk.Label(frame, text=t("win.searching"), style="Note.TLabel", wraplength=650)
         self.ai_note.grid(row=10, column=0, columnspan=3, sticky="w", padx=(22, 0))
         self.path_row = ttk.Frame(frame)
-        ttk.Label(self.path_row, text=t("win.path"), wraplength=740).pack(anchor="w")
+        ttk.Label(self.path_row, text=t("win.path"), wraplength=635).pack(anchor="w")
         entry_line = ttk.Frame(self.path_row)
         entry_line.pack(anchor="w", pady=(2, 0))
-        self.path_entry = ttk.Entry(entry_line, width=56)
+        self.path_entry = ttk.Entry(entry_line, width=46)
         self.path_entry.pack(side="left")
         self.try_button = ttk.Button(entry_line, text=t("win.try_path"), command=self.try_path)
         self.try_button.pack(side="left", padx=6)
-        self.ai_warning = ttk.Label(frame, foreground=RED, wraplength=760, text=t("win.ai_rules"))
+        self.ai_warning = ttk.Label(frame, foreground=RED, wraplength=650, text=t("win.ai_rules"))
         self.ai_warning.grid(row=12, column=0, columnspan=3, sticky="w", padx=(22, 0), pady=(2, 4))
         # Without any usable AI its options are hidden; this says what to install instead.
         self.ai_state = "searching"  # then "ready" or "none"
         self.no_ai_panel = tk.Frame(frame, background=C.warn_bg, padx=10, pady=8)
         tk.Label(self.no_ai_panel, text=t("win.no_ai_install"), background=C.warn_bg, foreground=C.warn_text,
-                 font=(FONT, 10), justify="left", anchor="w", wraplength=740).pack(anchor="w", fill="x")
+                 font=(FONT, 9), justify="left", anchor="w", wraplength=635).pack(anchor="w", fill="x")
         self.no_ai_reasons = tk.Label(self.no_ai_panel, background=C.warn_bg, foreground=C.warn_text,
-                                      font=(FONT, 9), justify="left", anchor="w", wraplength=740)
+                                      font=(FONT, 9), justify="left", anchor="w", wraplength=635)
         buttons = tk.Frame(self.no_ai_panel, background=C.warn_bg)
         buttons.pack(anchor="w", pady=(6, 0), side="bottom")
         self.search_again_button = ttk.Button(buttons, text=t("win.search_again"), command=self.search_ai)
@@ -1958,7 +1952,7 @@ class App:
         self.export_button = ttk.Button(buttons, text=t("win.export_html"), command=self.export_html)
         if not file_mode:  # screenshots exist only for recordings made here
             self.export_button.pack(side="left", padx=(6, 0))
-        ttk.Label(frame, text=t("win.processing_estimate"), style="Note.TLabel", wraplength=760).grid(
+        ttk.Label(frame, text=t("win.processing_estimate"), style="Note.TLabel", wraplength=650).grid(
             row=15, column=0, columnspan=3, sticky="w", pady=(6, 0))
         # While it runs: the chosen steps with their state, instead of the raw log.
         self.processing_panel = ttk.Frame(frame)
@@ -1982,8 +1976,7 @@ class App:
         self.steps = []
         self.refresh_export()
         self.search_ai()
-        if compact:
-            self.fit_height(compact=True)
+        self.fit_height(compact=True)
 
     def search_ai(self) -> None:
         """Looks for installed and logged-in AIs in the background (also "Search again")."""
@@ -2268,7 +2261,7 @@ class App:
             row.pack(anchor="w", fill="x")
             mark = tk.Label(row, width=2, font=(theme.ICON_FONT or FONT, 11), anchor="w")
             mark.pack(side="left")
-            name = tk.Label(row, text=title, font=(FONT, 10), anchor="w")
+            name = tk.Label(row, text=title, font=(FONT, 9), anchor="w")
             name.pack(side="left")
             detail = tk.Label(row, text="", font=(FONT, 9), foreground=GREY, anchor="w")
             detail.pack(side="left", padx=(8, 0))
@@ -2378,9 +2371,9 @@ class App:
         show = not visible if show is None else show
         if show and not visible:
             if self.text_frame.winfo_manager():
-                self.log_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8), before=self.text_frame)
+                self.log_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4), before=self.text_frame)
             else:
-                self.log_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+                self.log_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4))
             self.log_text.see("end")
         elif not show and visible:
             self.log_frame.pack_forget()
@@ -2593,7 +2586,7 @@ class App:
             title = "⚠  " + t("win.done_with_errors")
         else:
             title = "✓  " + t("win.done_in", time=about_minutes(time.time() - self.processing_started))
-        tk.Label(panel, text=title, font=(FONT, 13, "bold"), foreground=RED if failed else GREEN,
+        tk.Label(panel, text=title, font=(FONT, 12, "bold"), foreground=RED if failed else GREEN,
                  background=background, anchor="w").pack(fill="x")
         several = len(groups) > 1
         if self.files is None:
@@ -2606,7 +2599,7 @@ class App:
             audio = recording if not recording.lower().endswith(".txt") and os.path.isfile(recording) else None
             if several:
                 tk.Label(panel, text=name, font=(FONT, 10, "bold"), background=background,
-                         anchor="w").pack(fill="x", pady=(10, 2))
+                         anchor="w").pack(fill="x", pady=(6, 2))
             line = tk.Frame(panel, background=background)
             line.pack(anchor="w", pady=(0 if several else 10, 0))
             for number, (key, path) in enumerate(results):
@@ -2615,21 +2608,15 @@ class App:
                     action = lambda p, kind=key, source=audio: self.view_transcript(p, kind, audio=source)
                 else:
                     action = tool.open_path
-                if number == 0 and not several:
-                    ttk.Button(line, text=label, style="Big.Accent.TButton",
-                               command=lambda p=path, callback=action: callback(p)).pack(side="left", padx=(0, 8))
-                else:
-                    ttk.Button(line, text=label, style="Tall.TButton" if not several else "TButton",
-                               command=lambda p=path, callback=action: callback(p)).pack(side="left", padx=(0, 8))
-            if not several:
-                ttk.Button(line, text=t("win.open_folder"), style="Tall.TButton",
-                           command=self.open_folder).pack(side="left")
+                style = "Big.Accent.TButton" if number == 0 and not several else "TButton"
+                ttk.Button(line, text=label, style=style,
+                           command=lambda p=path, callback=action: callback(p)).grid(
+                               row=number // 2, column=number % 2, sticky="w", padx=(0, 6), pady=(0, 4))
             if not results:
-                tk.Label(line, text=t("win.no_results"), font=(FONT, 10), background=background).pack(side="left")
+                tk.Label(line, text=t("win.no_results"), font=(FONT, 9), background=background).grid(sticky="w")
         line = tk.Frame(panel, background=background)
-        line.pack(fill="x", pady=(14, 0))
-        if several:
-            ttk.Button(line, text=t("win.open_folder"), command=self.open_folder).pack(side="left", padx=(0, 12))
+        line.pack(fill="x", pady=(8, 0))
+        ttk.Button(line, text=t("win.open_folder"), command=self.open_folder).pack(side="left", padx=(0, 6))
         if self.files is None and screenshots.exportable(os.path.dirname(self.session.wav_path)):
             ttk.Button(line, text=t("win.export_html"), command=self.export_html).pack(side="left", padx=(6, 0))
         if not saved or (self.history_source_valid and os.path.isfile(self.files[0])):
@@ -2643,8 +2630,9 @@ class App:
             details.pack(side="left")
             self.details_buttons = [self.details_buttons[0], details]
         self.fold_options(True, keep=(0,))
-        panel.grid(row=17, column=0, columnspan=3, sticky="ew", pady=(10, 2))
+        panel.grid(row=17, column=0, columnspan=3, sticky="ew", pady=(6, 2))
         self.toggle_details(failed)
+        self.fit_height(compact=True)
 
     def view_transcript(self, path: str, kind: str = "win.text", *, audio: str | None = None) -> None:
         try:
@@ -2656,9 +2644,9 @@ class App:
 
         window = tk.Toplevel(self.root)
         window.title(os.path.basename(path))
-        window.geometry("820x620")
-        window.minsize(630, 300)
-        body = ttk.Frame(window, padding=12)
+        window.geometry("670x470")
+        window.minsize(560, 280)
+        body = ttk.Frame(window, padding=5)
         body.pack(fill="both", expand=True)
         toolbar = ttk.Frame(body)
         toolbar.pack(fill="x", pady=(0, 8))
@@ -2841,12 +2829,12 @@ class App:
                     if data == "video":
                         for label, key in ((self.stop_stage_phrases, phrases_label),
                                            (self.stop_stage_translation, "win.stage_translation")):
-                            label.configure(text="✓  " + t(key), foreground=GREEN, font=(FONT, 11))
+                            label.configure(text="✓  " + t(key), foreground=GREEN, font=(FONT, 9))
                         self.stop_stage_video.configure(
                             text="●  " + t("win.stage_video"), foreground=C.warn_text, font=(FONT, 11, "bold"))
                     if data == "translation":
                         self.stop_stage_phrases.configure(
-                            text="✓  " + t("win.stage_phrases"), foreground=GREEN, font=(FONT, 11))
+                            text="✓  " + t("win.stage_phrases"), foreground=GREEN, font=(FONT, 9))
                         self.stop_stage_translation.configure(
                             text="●  " + t("win.stage_translation"), foreground=C.warn_text,
                             font=(FONT, 11, "bold"))
@@ -2979,7 +2967,7 @@ class AiSetupDialog:
         self.started = False
         self.window = tk.Toplevel(app.root)
         self.window.title(t("setup.title"))
-        self.window.minsize(640, 420)
+        self.window.minsize(560, 360)
         self.window.transient(app.root)
         theme.title_bar(self.window)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
@@ -2991,7 +2979,7 @@ class AiSetupDialog:
     def new_page(self) -> ttk.Frame:
         if self.page is not None:
             self.page.destroy()
-        self.page = ttk.Frame(self.window, padding=(22, 18, 22, 16))
+        self.page = ttk.Frame(self.window, padding=(10, 8, 10, 7))
         self.page.pack(fill="both", expand=True)
         return self.page
 
@@ -3006,7 +2994,7 @@ class AiSetupDialog:
         self.card_actions = {}
         page = self.new_page()
         heading(page, "ai", t("setup.title"), size=16).pack(anchor="w")
-        ttk.Label(page, text=t("setup.intro"), font=(FONT, 11), wraplength=620, justify="left").pack(
+        ttk.Label(page, text=t("setup.intro"), font=(FONT, 9), wraplength=620, justify="left").pack(
             anchor="w", pady=(6, 14))
         cards = ttk.Frame(page)
         cards.pack(fill="x")
@@ -3016,7 +3004,7 @@ class AiSetupDialog:
                             padx=16, pady=14)
             card.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if column == 0 else (6, 0))
             tk.Label(card, text=t(f"setup.{engine}_account"), font=(FONT, 14, "bold"), background=C.surface).pack()
-            tk.Label(card, text=t(f"setup.{engine}_need"), font=(FONT, 10), foreground=GREY, background=C.surface,
+            tk.Label(card, text=t(f"setup.{engine}_need"), font=(FONT, 9), foreground=GREY, background=C.surface,
                      wraplength=260, justify="center", height=4, anchor="n").pack(pady=(4, 10))
             # What the card offers depends on the AI's state on this computer, checked below:
             # connect it, only sign in, or nothing to do (connected).
@@ -3050,7 +3038,7 @@ class AiSetupDialog:
         for child in holder.winfo_children():
             child.destroy()
         if state == "checking":
-            tk.Label(holder, text=t("setup.state_checking"), font=(FONT, 10), foreground=GREY,
+            tk.Label(holder, text=t("setup.state_checking"), font=(FONT, 9), foreground=GREY,
                      background=C.surface, pady=8).pack(fill="x")
             return
         if state == "ready":
@@ -3075,7 +3063,7 @@ class AiSetupDialog:
                         foreground=C.link, cursor="hand2")
         back.bind("<Button-1>", lambda _event: self.show_choice())
         back.pack(anchor="w")
-        ttk.Label(page, text=t("setup.connect", name=name), font=(FONT, 16, "bold")).pack(anchor="w", pady=(8, 8))
+        ttk.Label(page, text=t("setup.connect", name=name), font=(FONT, 12, "bold")).pack(anchor="w", pady=(8, 8))
         self.banner = tk.Label(page, font=(FONT, 11, "bold"), anchor="w", justify="left", padx=12, pady=9,
                                wraplength=600)
         self.banner.pack(fill="x", pady=(0, 12))
@@ -3091,9 +3079,9 @@ class AiSetupDialog:
             row.pack(fill="x", pady=3)
             tk.Label(row, text=str(number), font=(FONT, 11, "bold"), foreground=C.on_accent, background=C.accent,
                      width=2).pack(side="left", anchor="n", padx=(0, 10))
-            ttk.Label(row, text=text, font=(FONT, 11), wraplength=560, justify="left").pack(side="left", anchor="w")
+            ttk.Label(row, text=text, font=(FONT, 9), wraplength=560, justify="left").pack(side="left", anchor="w")
         self.action_line = ttk.Frame(page)
-        self.action_line.pack(fill="x", pady=(14, 4))
+        self.action_line.pack(fill="x", pady=(8, 3))
         self.action = None
         self.note = ttk.Label(page, text="", style="Note.TLabel", wraplength=600, justify="left")
         self.note.pack(anchor="w")
@@ -3226,9 +3214,9 @@ def ask_yes_no(root, title: str, text: str, *, default: bool = True) -> bool:
         answer[0] = value
         window.destroy()
 
-    frame = ttk.Frame(window, padding=(22, 18, 22, 16))
+    frame = ttk.Frame(window, padding=(10, 8, 10, 7))
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text=text, font=(FONT, 11), wraplength=440, justify="left").pack(anchor="w")
+    ttk.Label(frame, text=text, font=(FONT, 9), wraplength=440, justify="left").pack(anchor="w")
     buttons = ttk.Frame(frame)
     buttons.pack(anchor="e", pady=(18, 0))
     no = ttk.Button(buttons, text=t("no").capitalize(), command=lambda: close(False))
@@ -3266,7 +3254,7 @@ def ask_recent_removal(root, name: str) -> str | None:
         answer = choice
         window.destroy()
 
-    frame = ttk.Frame(window, padding=18)
+    frame = ttk.Frame(window, padding=12)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text=name, wraplength=480).pack(anchor="w", pady=(0, 14))
     line = ttk.Frame(frame)

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.48 — 2026-12-17
+
+- Smaller windows and tighter spacing across the app, including recording setup, processing, and the result viewer.
+
 ## v1.47 — 2026-12-16
 
 - Recording starts in a smaller window with the transcript collapsed. The timer, audio meters,
