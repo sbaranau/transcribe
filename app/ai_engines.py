@@ -17,11 +17,15 @@ the user is stored in ai.local.ini next to this file (not in git).
 import configparser
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from contextlib import contextmanager
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -56,6 +60,7 @@ LOCAL_SERVERS = {
 LOCAL_CHUNK_CHARS = 20000
 LOCAL_CONTEXT_TOKENS = 16384
 LOCAL_TIMEOUT_SECONDS = 1800
+CODEX_RECONNECT_LIMIT = 3
 
 
 def load_settings() -> configparser.ConfigParser:
@@ -294,15 +299,80 @@ def run_codex(path: str, prompt: str, transcript: str) -> str:
         answer = os.path.join(empty, "answer.md")
         work = os.path.join(empty, "work")
         os.makedirs(work)
-        result = subprocess.run(
-            [path, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-             "--ignore-rules", "--sandbox", "read-only", "--color", "never",
-             "-C", work, "-o", answer, "-"],
-            input=f"{prompt}\n\n<transcript>\n{transcript}\n</transcript>\n",
-            capture_output=True, text=True, encoding="utf-8", cwd=work)
+        request = f"{prompt}\n\n<transcript>\n{transcript}\n</transcript>\n"
+        # A file keeps stderr readable even if a CLI child inherits the output handle.
+        log_path = os.path.join(empty, "codex.log")
+        events_path = os.path.join(empty, "events.jsonl")
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdin, \
+                open(log_path, "w", encoding="utf-8") as log, \
+                open(log_path, encoding="utf-8", errors="replace") as diagnostics, \
+                open(events_path, "w", encoding="utf-8") as output, \
+                open(events_path, encoding="utf-8", errors="replace") as events:
+            stdin.write(request)
+            stdin.seek(0)
+            with subprocess.Popen(
+                [path, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
+                 "--ignore-rules", "--sandbox", "read-only", "--color", "never", "--json",
+                 "-C", work, "-o", answer, "-"],
+                stdin=stdin, stdout=output, stderr=log, cwd=work,
+            ) as process:
+                started = last_activity = time.monotonic()
+                next_status = started
+                state = "ai.codex_starting"
+                last_error = ""
+                try:
+                    while True:
+                        try:
+                            process.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            pass
+                        messages = diagnostics.read()
+                        previous_state = state
+                        now = time.monotonic()
+                        while True:
+                            position = events.tell()
+                            line = events.readline()
+                            if not line.endswith("\n"):
+                                events.seek(position)
+                                break
+                            try:
+                                event = json.loads(line)
+                            except ValueError:
+                                continue
+                            kind = event.get("type", "")
+                            if kind in ("error", "turn.failed"):
+                                last_error = event.get("message") or (event.get("error") or {}).get("message", "")
+                                messages += "\n" + last_error
+                            elif kind.startswith(("turn.", "item.")):
+                                last_activity = now
+                                state = "ai.codex_working"
+                        if process.returncode is not None:
+                            break
+                        attempts = re.findall(r"(?im)^\s*reconnecting\.{3}\s*(\d+)\s*/", messages)
+                        if attempts:
+                            state = "ai.codex_reconnecting"
+                        if any(int(attempt) >= CODEX_RECONNECT_LIMIT for attempt in attempts):
+                            raise RuntimeError(t("ai.codex_connection_failed"))
+                        if now >= next_status or state != previous_state:
+                            print("AI status: " + t(state, elapsed=int(now - started),
+                                                       idle=int(now - last_activity)), flush=True)
+                            next_status = now + 15
+                except RuntimeError:
+                    if os.name == "nt":
+                        try:
+                            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+                    if process.poll() is None:
+                        process.kill()
+                    raise
+                returncode = process.returncode
+            diagnostics.seek(0)
+            detail = diagnostics.read().strip()[-500:]
         text = open(answer, encoding="utf-8").read().strip() if os.path.isfile(answer) else ""
-    if result.returncode != 0 or not text:
-        raise RuntimeError(f"codex exit {result.returncode}: {result.stderr.strip()[-500:]}")
+    if returncode != 0 or not text:
+        raise RuntimeError(f"codex exit {returncode}: {last_error or detail}")
     return text
 
 
@@ -413,12 +483,37 @@ def local_chunk_chars() -> int:
     return load_settings().getint("local", "chunk_chars", fallback=LOCAL_CHUNK_CHARS)
 
 
+@contextmanager
+def show_request_wait(engine: str):
+    finished = threading.Event()
+    started = time.monotonic()
+
+    def show():
+        while not finished.is_set():
+            print("AI status: " + t("ai.waiting_response", engine=title(engine),
+                                    elapsed=int(time.monotonic() - started)), flush=True)
+            finished.wait(15)
+
+    worker = threading.Thread(target=show, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        finished.set()
+        worker.join()
+
+
 def run_single(engine: str, location: str, prompt: str, text: str) -> str:
     """One request, without splitting the text (the caller splits it if needed)."""
-    if engine == "claude":
-        return run_claude(location, prompt, text)
     if engine == "codex":
         return run_codex(location, prompt, text)
+    with show_request_wait(engine):
+        return run_single_request(engine, location, prompt, text)
+
+
+def run_single_request(engine: str, location: str, prompt: str, text: str) -> str:
+    if engine == "claude":
+        return run_claude(location, prompt, text)
     if engine in CLI_TOOLS:
         return run_cli(engine, location, prompt, text)
     settings = load_settings()
@@ -431,10 +526,7 @@ def run_single(engine: str, location: str, prompt: str, text: str) -> str:
 
 
 def run(engine: str, location: str, prompt: str, transcript: str, report=print) -> str:
-    if engine == "claude":
-        return run_claude(location, prompt, transcript)
-    if engine == "codex":
-        return run_codex(location, prompt, transcript)
-    if engine in CLI_TOOLS:
-        return run_cli(engine, location, prompt, transcript)
-    return run_local(location, prompt, transcript, report)
+    if engine != "local":
+        return run_single(engine, location, prompt, transcript)
+    with show_request_wait(engine):
+        return run_local(location, prompt, transcript, report)

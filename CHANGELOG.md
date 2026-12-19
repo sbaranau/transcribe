@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.49 — 2026-12-19
+
+- Show the elapsed wait for every supported AI engine during processing.
+- Show Codex activity and reconnection attempts. Long requests can keep running, and repeated connection failures leave the saved transcript available for another attempt.
+
 ## v1.48 — 2026-12-17
 
 - Smaller windows and tighter spacing across the app, including recording setup, processing, and the result viewer.

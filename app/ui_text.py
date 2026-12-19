@@ -85,6 +85,21 @@ TEXTS = {
         "(у локальной модели останется на компьютере), поэтому только если ваши правила это разрешают."),
 
     # --- finding the AI -------------------------------------------------------------------------
+    "ai.waiting_response": ("Waiting for {engine} ({elapsed} s).",
+                            "Warte auf {engine} ({elapsed} s).",
+                            "{engine} · ожидание ответа {elapsed} с."),
+    "ai.codex_starting": ("Waiting for Codex to start ({elapsed} s).",
+                          "Warte auf den Start von Codex ({elapsed} s).",
+                          "Ожидаю начала работы Codex ({elapsed} с)."),
+    "ai.codex_working": ("Codex request running for {elapsed} s. Last update {idle} s ago.",
+                         "Codex-Anfrage läuft seit {elapsed} s. Letztes Signal vor {idle} s.",
+                         "Запрос к Codex выполняется {elapsed} с. Последнее обновление {idle} с назад."),
+    "ai.codex_reconnecting": ("Codex CLI is reconnecting ({elapsed} s elapsed).",
+                              "Codex CLI verbindet sich erneut ({elapsed} s vergangen).",
+                              "Codex CLI восстанавливает подключение. Прошло {elapsed} с."),
+    "ai.codex_connection_failed": ("Codex CLI could not reconnect. Retry using the saved transcript.",
+                                   "Codex CLI konnte die Verbindung nicht wiederherstellen. Versuchen Sie es mit dem gespeicherten Transkript erneut.",
+                                   "Codex CLI не восстановил подключение. Повторите обработку сохранённой расшифровки."),
     "ai.searching_console": (
         "\nLooking for installed AIs (Claude Code, Codex (ChatGPT), Gemini CLI, Copilot CLI, Qwen "
         "Code, local models in Ollama, LM Studio, Jan and others) and checking the login...",

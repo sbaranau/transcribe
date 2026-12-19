@@ -2305,6 +2305,9 @@ class App:
                 self.set_step(later[0]["key"], "active")
 
     def follow_step(self, line: str) -> None:
+        if line.startswith("AI status: "):
+            self.step_eta.configure(text=line.removeprefix("AI status: "))
+            return
         """Moves the steps on from one line of the processing log."""
         import re
         text = line.strip()
