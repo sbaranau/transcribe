@@ -267,7 +267,14 @@ class App:
         self.status.pack(side="right")
 
     def build_setup(self) -> ttk.Frame:
-        frame = ttk.LabelFrame(self.root, padding=(7, 4, 7, 6))
+        setup = ttk.Frame(self.root)
+        start_actions = ttk.Frame(setup)
+        start_actions.pack(fill="x", pady=(0, 3))
+        frame = ttk.LabelFrame(setup, padding=(5, 2, 5, 3))
+        frame.pack(fill="x")
+        style = ttk.Style(frame)
+        for control in ("TLabel", "TCheckbutton", "TButton", "Note.TLabel"):
+            style.configure(f"Setup.{control}", font=(FONT, 8))
         frame.configure(labelwidget=heading(frame, "settings", t("win.before")))
         frame.columnconfigure(0, minsize=165)
         frame.columnconfigure(1, weight=1)
@@ -279,25 +286,25 @@ class App:
         if not self.args.out_dir and remembered.get("folder"):
             self.base_folder = os.path.abspath(os.path.expanduser(remembered["folder"]))
         self.languages = [(None, t("meeting.auto"))] + ui_text.meeting_languages()
-        ttk.Label(frame, text=t("win.language")).grid(row=0, column=0, sticky="w", pady=3)
-        self.language = ttk.Combobox(frame, state="readonly", values=[name for _, name in self.languages], width=40)
+        ttk.Label(frame, text=t("win.language"), style="Setup.TLabel").grid(row=0, column=0, sticky="w", pady=1)
+        self.language = ttk.Combobox(frame, font=(FONT, 8), state="readonly", values=[name for _, name in self.languages], width=40)
         wanted = self.args.language or remembered.get("language") or None
         default = next((i for i, (code, _) in enumerate(self.languages) if code == wanted), 0)
         self.language.current(default)
         self.language.bind("<<ComboboxSelected>>", self.prepare_translation)
-        self.language.grid(row=0, column=1, sticky="w", pady=3)
+        self.language.grid(row=0, column=1, sticky="w", pady=1)
 
         # Translation while it happens: none, or into one of the interface languages.
         self.targets = [(None, t("win.translate_none"))] + ui_text.meeting_languages()[:3]
-        ttk.Label(frame, text=t("win.translate_to")).grid(row=1, column=0, sticky="nw", pady=(6, 3))
+        ttk.Label(frame, text=t("win.translate_to"), style="Setup.TLabel").grid(row=1, column=0, sticky="nw", pady=(2, 1))
         line = ttk.Frame(frame)
-        line.grid(row=1, column=1, sticky="w", pady=3)
-        self.translate_to = ttk.Combobox(line, state="readonly", values=[name for _, name in self.targets], width=40)
+        line.grid(row=1, column=1, sticky="w", pady=1)
+        self.translate_to = ttk.Combobox(line, font=(FONT, 8), state="readonly", values=[name for _, name in self.targets], width=40)
         wanted = remembered.get("translate") or None
         self.translate_to.current(next((i for i, (code, _) in enumerate(self.targets) if code == wanted), 0))
         self.translate_to.bind("<<ComboboxSelected>>", self.prepare_translation)
         self.translate_to.pack(anchor="w")
-        self.translation_note = ttk.Label(line, text=t("win.translate_note"), style="Note.TLabel", wraplength=520)
+        self.translation_note = ttk.Label(line, text=t("win.translate_note"), style="Setup.Note.TLabel", wraplength=520)
         self.translation_note.pack(anchor="w", pady=(2, 0))
         self.translation_progress = ttk.Progressbar(
             line, mode="determinate" if sys.platform == "darwin" else "indeterminate", length=300)
@@ -306,11 +313,11 @@ class App:
         self.has_computer_audio = bool(speakers)
         self.microphones = {m.name: m for m in microphones}
         self.default_microphone = default_microphone
-        ttk.Label(frame, text=t("win.microphone")).grid(row=2, column=0, sticky="w", pady=3)
+        ttk.Label(frame, text=t("win.microphone"), style="Setup.TLabel").grid(row=2, column=0, sticky="w", pady=1)
         microphone_line = ttk.Frame(frame)
-        microphone_line.grid(row=2, column=1, sticky="w", pady=3)
+        microphone_line.grid(row=2, column=1, sticky="w", pady=1)
         # The list is read again each time it opens: a headset put on after the start is in it.
-        self.microphone = ttk.Combobox(microphone_line, state="readonly", width=48,
+        self.microphone = ttk.Combobox(microphone_line, font=(FONT, 8), state="readonly", width=48,
                                        postcommand=self.refresh_microphones)
         self.microphone.bind("<<ComboboxSelected>>", self.on_microphone_chosen)
         self.microphone_values()
@@ -331,7 +338,7 @@ class App:
             self.microphone.set(t("win.no_microphone"))
         self.microphone.pack(anchor="w")
         meter_line = ttk.Frame(microphone_line)
-        meter_line.pack(anchor="w", pady=(4, 0))
+        meter_line.pack(anchor="w", pady=(2, 0))
         self.setup_meters["microphone"] = self.setup_meter(meter_line)
         self.setup_meters["microphone"][0].pack(side="left")
         self.setup_meters["microphone"][2].pack(side="left", padx=(6, 0))
@@ -339,45 +346,45 @@ class App:
         self.speakers = []
         self.speaker_buttons = []
         if speakers:
-            ttk.Label(frame, text=t("win.computer")).grid(row=3, column=0, sticky="nw", pady=3)
+            ttk.Label(frame, text=t("win.computer"), style="Setup.TLabel").grid(row=3, column=0, sticky="nw", pady=1)
             box = ttk.Frame(frame)
-            box.grid(row=3, column=1, sticky="w", pady=3)
+            box.grid(row=3, column=1, sticky="w", pady=1)
             for speaker in speakers:
                 var = tk.BooleanVar(value=True)
-                button = ttk.Checkbutton(box, text=speaker.name, variable=var, command=self.start_probe)
+                button = ttk.Checkbutton(box, style="Setup.TCheckbutton", text=speaker.name, variable=var, command=self.start_probe)
                 button.pack(anchor="w")
                 self.speaker_buttons.append(button)
                 self.speakers.append((speaker, var))
             meter_line = ttk.Frame(box)
-            meter_line.pack(anchor="w", pady=(3, 0))
+            meter_line.pack(anchor="w", pady=(1, 0))
             self.setup_meters["computer"] = self.setup_meter(meter_line)
             self.setup_meters["computer"][0].pack(side="left")
             self.setup_meters["computer"][2].pack(side="left", padx=(6, 0))
             ttk.Label(box, text=t("win.all_devices"),
-                      style="Note.TLabel", wraplength=520).pack(anchor="w")
+                      style="Setup.Note.TLabel", wraplength=520).pack(anchor="w")
 
         # Being addressed: the names to listen for, highlighted in the text and announced.
-        ttk.Label(frame, text=t("win.mention_label")).grid(row=4, column=0, sticky="nw", pady=(8, 3))
+        ttk.Label(frame, text=t("win.mention_label"), style="Setup.TLabel").grid(row=4, column=0, sticky="nw", pady=(3, 1))
         box = ttk.Frame(frame)
-        box.grid(row=4, column=1, sticky="w", pady=(8, 3))
+        box.grid(row=4, column=1, sticky="w", pady=(3, 1))
         self.mention_on = tk.BooleanVar(value=remembered.get("mention") == "1")
         options = ttk.Frame(box)
         options.pack(anchor="w")
-        self.mention_toggle = ttk.Checkbutton(options, text=t("win.mention_on"), variable=self.mention_on,
+        self.mention_toggle = ttk.Checkbutton(options, style="Setup.TCheckbutton", text=t("win.mention_on"), variable=self.mention_on,
                                               command=self.refresh_mention)
         self.mention_toggle.pack(side="left")
         self.mention_sound = tk.BooleanVar(value=remembered.get("mention_sound", "1") == "1")
-        self.mention_sound_box = ttk.Checkbutton(options, text=t("win.mention_sound"), variable=self.mention_sound)
+        self.mention_sound_box = ttk.Checkbutton(options, style="Setup.TCheckbutton", text=t("win.mention_sound"), variable=self.mention_sound)
         self.mention_sound_box.pack(side="left", padx=(16, 0))
-        self.mention_names = ttk.Entry(box, width=40)
+        self.mention_names = ttk.Entry(box, font=(FONT, 8), width=40)
         self.mention_names.insert(0, remembered.get("mention_names", ""))
-        self.mention_names.pack(anchor="w", pady=(4, 0))
-        self.mention_note = ttk.Label(box, text=t("win.mention_note"), style="Note.TLabel", wraplength=560)
+        self.mention_names.pack(anchor="w", pady=(2, 0))
+        self.mention_note = ttk.Label(box, text=t("win.mention_note"), style="Setup.Note.TLabel", wraplength=560)
         self.mention_note.pack(anchor="w", pady=(2, 0))
         # People next to you are heard through your microphone, labelled as you: off by default,
         # since then your own words count too (introducing yourself, for example).
         self.mention_mic = tk.BooleanVar(value=remembered.get("mention_mic") == "1")
-        self.mention_mic_box = ttk.Checkbutton(box, text=t("win.mention_mic"), variable=self.mention_mic)
+        self.mention_mic_box = ttk.Checkbutton(box, style="Setup.TCheckbutton", text=t("win.mention_mic"), variable=self.mention_mic)
         self.mention_mic_box.pack(anchor="w", pady=(2, 0))
         self.refresh_mention()
 
@@ -393,67 +400,67 @@ class App:
             if len(found) > 1:
                 self.screens.append((t("win.screen_all"), screenshots.all_screens(found)))
         if self.screens:
-            screen_label = ttk.Label(frame, text=t("win.shots_of"))
-            screen_label.grid(row=6, column=0, sticky="nw", pady=(6, 3))
+            screen_label = ttk.Label(frame, text=t("win.shots_of"), style="Setup.TLabel")
+            screen_label.grid(row=15, column=0, sticky="nw", pady=(2, 1))
             line = ttk.Frame(frame)
-            line.grid(row=6, column=1, sticky="w", pady=3)
-            self.screen_choice = ttk.Combobox(line, state="readonly", width=34,
+            line.grid(row=15, column=1, sticky="w", pady=1)
+            self.screen_choice = ttk.Combobox(line, font=(FONT, 8), state="readonly", width=34,
                                               values=[name for name, _ in self.screens])
             wanted = remembered.get("screen", "")
             self.screen_choice.current(int(wanted) if wanted.isdigit() and int(wanted) < len(self.screens) else 0)
             self.screen_choice.pack(anchor="w")
-            ttk.Label(line, text=t("win.shots_note"), style="Note.TLabel", wraplength=520).pack(anchor="w", pady=(2, 0))
+            ttk.Label(line, text=t("win.shots_note"), style="Setup.Note.TLabel", wraplength=520).pack(anchor="w", pady=(2, 0))
             self.advanced_widgets.extend((screen_label, line))
-        self.video_on = tk.BooleanVar(value=remembered.get("video") == "1")
-        if screen_video.supported():
-            video_row = 14 if self.screens else 6
-            video_label = ttk.Label(frame, text=t("win.video_label"))
-            video_label.grid(row=video_row, column=0, sticky="nw", pady=(6, 3))
-            line = ttk.Frame(frame)
-            line.grid(row=video_row, column=1, sticky="w", pady=3)
-            ttk.Checkbutton(line, text=t("win.video"), variable=self.video_on).pack(anchor="w")
-            ttk.Label(line, text=t("win.video_note"), style="Note.TLabel", wraplength=520).pack(anchor="w", pady=(2, 0))
-            self.advanced_widgets.extend((video_label, line))
-
-        folder_label = ttk.Label(frame, text=t("win.folder"))
-        folder_label.grid(row=7, column=0, sticky="w", pady=3)
+        folder_label = ttk.Label(frame, text=t("win.folder"), style="Setup.TLabel")
+        folder_label.grid(row=16, column=0, sticky="w", pady=1)
         folder_line = ttk.Frame(frame)
-        folder_line.grid(row=7, column=1, sticky="ew", pady=3)
+        folder_line.grid(row=16, column=1, sticky="ew", pady=1)
         self.folder_var = tk.StringVar(value=self.base_folder)
-        self.folder_entry = ttk.Entry(folder_line, textvariable=self.folder_var, width=43)
+        self.folder_entry = ttk.Entry(folder_line, font=(FONT, 8), textvariable=self.folder_var, width=43)
         self.folder_entry.pack(side="left", fill="x", expand=True)
-        ttk.Button(folder_line, text=t("win.choose_folder"), command=self.choose_base_folder).pack(
+        ttk.Button(folder_line, style="Setup.TButton", text=t("win.choose_folder"), command=self.choose_base_folder).pack(
             side="left", padx=(6, 0))
-        ttk.Label(folder_line, text=t("win.date_time"), style="Note.TLabel").pack(side="left", padx=(6, 0))
+        ttk.Label(folder_line, text=t("win.date_time"), style="Setup.Note.TLabel").pack(side="left", padx=(6, 0))
         self.advanced_widgets.extend((folder_label, folder_line))
 
         self.advanced_button = ttk.Button(
-            frame, text="▸  " + t("win.advanced"), command=self.toggle_advanced)
-        self.advanced_button.grid(row=5, column=0, columnspan=2, sticky="w", pady=(7, 2))
+            frame, style="Setup.TButton", text="▸  " + t("win.advanced"), command=self.toggle_advanced)
+        self.advanced_button.grid(row=14, column=0, columnspan=2, sticky="w", pady=(2, 1))
         for widget in self.advanced_widgets:
             widget.grid_remove()
 
         notice = tk.Frame(frame, background=C.warn_bg, highlightthickness=1, highlightbackground=C.warn_border,
-                          padx=10, pady=7)
-        notice.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(8, 3))
+                          padx=5, pady=2)
+        notice.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(3, 1))
         if theme.ICON_FONT:
             tk.Label(notice, text="\ue7ba", font=(theme.ICON_FONT, 11), background=C.warn_bg,
                      foreground=C.warn_text).pack(side="left", padx=(0, 8))
         tk.Label(notice, text=t("win.tell_people"), background=C.warn_bg, foreground=C.warn_text,
-                 font=(FONT, 9), anchor="w").pack(side="left", fill="x")
-        ttk.Checkbutton(frame, text=t("win.live_transcription"), variable=self.live_transcription,
-                        command=self.refresh_recording_mode).grid(row=10, column=0, columnspan=2, sticky="w")
+                 font=(FONT, 8), anchor="w").pack(side="left", fill="x")
         self.model_progress = ttk.Progressbar(frame, mode="indeterminate", length=200)
-        start_actions = ttk.Frame(frame)
-        start_actions.grid(row=13, column=0, columnspan=2, sticky="w", pady=(6, 2))
-        self.start_button = ttk.Button(start_actions, text=t("win.start"), style="Huge.Accent.TButton",
+        self.video_on = tk.BooleanVar(value=remembered.get("video") == "1")
+        video_supported = screen_video.supported()
+        self.start_button = ttk.Button(start_actions, style="Accent.TButton",
                                        command=self.start, state="disabled")
-        self.start_button.pack(side="left", ipadx=24)
-        self.model_note = ttk.Label(frame, wraplength=660)
+        self.start_button.pack(side="left", ipadx=10)
+
+        def refresh_start_label() -> None:
+            key = "win.start_video" if video_supported and self.video_on.get() else "win.start"
+            self.start_button.configure(text=t(key))
+
+        refresh_start_label()
+        if video_supported:
+            video_option = ttk.Checkbutton(setup, text=t("win.video"), variable=self.video_on,
+                                           style="Setup.TCheckbutton", command=refresh_start_label)
+            video_option.pack(before=frame, anchor="w", pady=(0, 2))
+        ttk.Checkbutton(setup, style="Setup.TCheckbutton", text=t("win.live_transcription"),
+                        variable=self.live_transcription, command=self.refresh_recording_mode).pack(
+            before=frame, anchor="w", pady=(0, 2))
+        self.model_note = ttk.Label(frame, style="Setup.TLabel", wraplength=660)
         self.record_now_button = ttk.Button(start_actions, text=t("win.record_now"), command=self.start_without_transcription)
-        self.retry_model_button = ttk.Button(frame, text=t("win.retry_model"), command=self.start_model_loading)
+        self.retry_model_button = ttk.Button(frame, style="Setup.TButton", text=t("win.retry_model"), command=self.start_model_loading)
         self.live_setup_options = frame.grid_slaves(row=1) + frame.grid_slaves(row=4)
-        return frame
+        return setup
 
     # --- home screen ------------------------------------------------------------------------------
 
@@ -809,6 +816,7 @@ class App:
             widget.grid() if self.advanced_visible else widget.grid_remove()
         self.advanced_button.configure(
             text=("▾  " if self.advanced_visible else "▸  ") + t("win.advanced"))
+        self.fit_height(compact=not self.advanced_visible)
 
     def choose_base_folder(self) -> None:
         chosen = filedialog.askdirectory(

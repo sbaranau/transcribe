@@ -351,6 +351,7 @@ TEXTS = {
                         "Sagen Sie den Teilnehmenden, dass die Besprechung transkribiert wird.",
                         "Перед началом предупредите участников, что встреча расшифровывается."),
     "win.start": ("●  Start recording", "●  Aufnahme starten", "●  Начать запись"),
+    "win.start_video": ("●  Start video recording", "●  Videoaufnahme starten", "●  Начать запись видео"),
     "win.meter_mic": ("Microphone", "Mikrofon", "Микрофон"),
     "win.meter_computer": ("Computer sound", "Computerton", "Звук компьютера"),
     "win.silence": ("silence", "Stille", "тишина"),

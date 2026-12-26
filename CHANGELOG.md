@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.50 — 2026-12-26
+
+- Start recording stays visible when Advanced is expanded. The recording setup uses smaller fonts and tighter spacing.
+- Screen video and live transcription are available at the top. The start button reflects whether screen video is enabled.
+
 ## v1.49 — 2026-12-19
 
 - Show the elapsed wait for every supported AI engine during processing.
