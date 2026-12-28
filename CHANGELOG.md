@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.51 — 2026-12-28
+
+- Drop a folder on the macOS home screen to review a queue of supported video, audio and text files. Remove any entries before applying shared settings and processing the rest in order.
+- The start button reflects the selected actions. In Text only mode, a notice explains that existing text files will be skipped.
+- Files enter history when processing starts. Opening the settings alone does not add them.
+- Updated the Russian label for live transcription.
+
 ## v1.50 — 2026-12-26
 
 - Start recording stays visible when Advanced is expanded. The recording setup uses smaller fonts and tighter spacing.

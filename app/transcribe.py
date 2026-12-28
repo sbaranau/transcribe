@@ -1098,8 +1098,14 @@ def main(argv: list[str] | None = None) -> int:
             args.hotwords = ", ".join(terms)
             report_terms(model, args.hotwords, terms, terms_files)
 
-    for number, path in enumerate(media, start=1):
-        print(f"\n[{number}/{len(media)}] {path}", flush=True)
+    pending = args.inputs if args.force else media + transcripts
+    for number, path in enumerate(pending, start=1):
+        print(f"\n[{number}/{len(pending)}] {path}", flush=True)
+        if path.lower().endswith(".txt"):
+            args.detected_language = None
+            if not after_transcript(path, args):
+                failures += 1
+            continue
         txt_path = None
         args.detected_language = None
         try:
@@ -1118,12 +1124,6 @@ def main(argv: list[str] | None = None) -> int:
         if txt_path is None:
             failures += 1
         elif not after_transcript(txt_path, args):
-            failures += 1
-
-    args.detected_language = None  # a transcript file: its language is told from the text
-    for path in transcripts:
-        print(f"\n{path}", flush=True)
-        if not after_transcript(path, args):
             failures += 1
 
     return 1 if failures else 0

@@ -527,10 +527,68 @@ class App:
 
         def open_dropped_files():
             if self.screen == "home":
-                self.open_files(files)
+                self.open_dropped_files(files)
 
         self.root.after_idle(open_dropped_files)
         return "copy"
+
+    def open_dropped_files(self, paths) -> None:
+        if not any(os.path.isdir(path) for path in paths):
+            self.open_files(paths)
+            return
+        title = t("queue.title")
+        if not messagebox.askyesno(title, t("queue.confirm"), parent=self.root):
+            return
+        candidates = []
+        for path in paths:
+            if not os.path.isdir(path):
+                candidates.append(path)
+                continue
+            try:
+                names = sorted(os.listdir(path), key=str.casefold)
+            except OSError as error:
+                messagebox.showwarning(title, str(error), parent=self.root)
+                continue
+            candidates.extend(os.path.join(path, name) for name in names
+                              if name.lower().endswith(FILE_EXTENSIONS))
+        files = [path for path in dict.fromkeys(map(os.path.abspath, candidates))
+                 if can_process_file(path)]
+        if not files:
+            messagebox.showinfo(title, t("queue.empty"), parent=self.root)
+            return
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title(title)
+        dialog.transient(self.root)
+        body = ttk.Frame(dialog, padding=8)
+        body.pack(fill="both", expand=True)
+        listing = tk.Listbox(body, width=65, height=12, selectmode="extended")
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=listing.yview)
+        listing.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        listing.pack(fill="both", expand=True)
+        for path in files:
+            listing.insert("end", os.path.basename(path))
+
+        def remove_selected():
+            for index in reversed(listing.curselection()):
+                del files[index]
+                listing.delete(index)
+            accept.configure(state="normal" if files else "disabled")
+
+        def confirm():
+            if files:
+                dialog.destroy()
+                self.open_files(files)
+
+        buttons = ttk.Frame(dialog, padding=(8, 0, 8, 8))
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text=t("queue.remove"), command=remove_selected).pack(side="left")
+        accept = ttk.Button(buttons, text="OK", command=confirm)
+        accept.pack(side="right")
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        dialog.grab_set()
+        listing.focus_set()
 
     def refresh_recent(self) -> None:
         for child in self.recent_frame.winfo_children():
@@ -668,9 +726,6 @@ class App:
         self.history_source_valid = history is None or can_process_file(files[0])
         self.files = files
         self.folder = history["folder"] if history and os.path.isdir(history["folder"]) else os.path.dirname(files[0])
-        if history is None:
-            for path in reversed(files):
-                add_recent("file", os.path.basename(path), os.path.dirname(self.file_base(path)), source=path)
         # The processing runs in its own process with its own model; two copies would not fit
         # on many graphics cards.
         live.release_whisper(self.model)
@@ -2032,6 +2087,11 @@ class App:
         self.check_translation_box.configure(state="normal" if translate and ai_ready else "disabled")
         if not ai_ready:
             self.summary.set(False)
+        actions = tuple(action for action, enabled in (
+            ("transcribe", redo), ("translate", translate), ("summary", self.summary.get())
+        ) if enabled)
+        key = "win.run_" + "_".join(actions) if actions else "win.run"
+        self.run_button.configure(text=t(key))
         self.summary_box.configure(state="normal" if ai_ready else "disabled")
         for box, visible in ((self.check_box, advanced), (self.check_translation_box, advanced),
                              (self.summary_row, advanced or self.summary.get())):
@@ -2142,6 +2202,14 @@ class App:
         if self.history_item is not None and (not self.history_source_valid or not os.path.isfile(self.files[0])):
             messagebox.showwarning(t("win.title"), t("home.source_missing"), parent=self.root)
             return
+        inputs = self.files
+        if inputs and not (self.check.get() or self.summary.get() or self.translate.get()):
+            media = [path for path in inputs if not path.lower().endswith(".txt")]
+            if len(media) != len(inputs):
+                messagebox.showinfo(t("queue.title"), t("queue.text_options"), parent=self.root)
+                if not media:
+                    return
+                inputs = media
         if not (self.redo.get() or self.summary.get() or self.translate.get()):
             messagebox.showinfo(t("win.nothing_to_do_title"), t("win.nothing_to_do"))
             return
@@ -2154,7 +2222,7 @@ class App:
         ai = self.ai_keys[self.ai_choice.current()] if self.found_ai else None
         if self.files is not None:
             # Results in a folder named after each recording, next to it (transcribe.py's default).
-            argv = list(self.files) + ["--force"]
+            argv = list(inputs) + ["--force"]
             if self.redo.get():
                 if self.history_item is not None:
                     argv += ["--out-dir", self.history_item["folder"]]
@@ -2216,6 +2284,9 @@ class App:
             self.events.put(("log", f"FAILED: {error}"))
             self.events.put(("processed", 1))
             return
+        if inputs and self.history_item is None:
+            for path in reversed(inputs):
+                add_recent("file", os.path.basename(path), os.path.dirname(self.file_base(path)), source=path)
         threading.Thread(target=self.follow_processing, args=(self.processing,), daemon=True).start()
 
     # --- progress as steps ----------------------------------------------------------------------
@@ -2527,9 +2598,6 @@ class App:
                               foreground=RED if failed else GREEN)
         groups = self.result_files()
         if self.files is not None:
-            for path, (_, results) in zip(self.files, groups):
-                if results and self.history_item is None:
-                    add_recent("file", os.path.basename(path), os.path.dirname(self.file_base(path)), source=path)
             first_folder = os.path.dirname(self.file_base(self.files[0]))
             if os.path.isdir(first_folder):
                 self.folder = first_folder
