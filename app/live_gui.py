@@ -226,8 +226,6 @@ class App:
         # model, so it is usable once the model is there.
         self.interface_box = tk.Frame(band, background=C.header_bg)
         self.interface_box.pack(side="right")
-        tk.Label(self.interface_box, text=t("win.interface"), font=(FONT, 9), background=C.header_bg,
-                 foreground=C.header_muted).pack(side="left", padx=(0, 6))
         self.interface = ttk.Combobox(self.interface_box, state="readonly", width=10,
                                       values=list(ui_text.LANGUAGES.values()))
         self.interface.current(list(ui_text.LANGUAGES).index(ui_text.language()))

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.53 — 2026-12-29
+
+- Removed the label beside the interface language selector to free space in the header.
+
 ## v1.52 — 2026-12-29
 
 - Compact home and recording setup screens, consistent home buttons, and a framed history list.
