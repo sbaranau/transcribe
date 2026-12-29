@@ -139,7 +139,7 @@ class App:
         self.mention = mentions.Matcher("")
         self.mention_list = []
         self.home_frame = self.build_home()
-        if sys.platform == "darwin":
+        if sys.platform in ("darwin", "win32"):
             self.enable_file_drop()
         self.setup_frame = self.build_setup()
         self.meters_frame = self.build_meters()

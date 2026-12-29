@@ -48,8 +48,10 @@ if (Test-Path (Join-Path $Packages "nvidia")) { throw "NVIDIA CUDA wheels were b
 $OldPythonPath = $env:PYTHONPATH
 $env:PYTHONPATH = $Packages
 & $Python -c "import tkinter, faster_whisper, sherpa_onnx, soundcard, onnxruntime, tokenizers"
-$env:PYTHONPATH = $OldPythonPath
 if ($LASTEXITCODE -ne 0) { throw "Packaged Python import check failed" }
+& $Python -c "import tkinter as tk; from tkinterdnd2 import DND_FILES, TkinterDnD; root = tk.Tk(); TkinterDnD.require(root); tk.Frame(root).drop_target_register(DND_FILES); root.destroy()"
+$env:PYTHONPATH = $OldPythonPath
+if ($LASTEXITCODE -ne 0) { throw "Packaged drag-and-drop check failed" }
 
 $Iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $Iscc) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.54 — 2026-12-29
+
+- Enabled drag and drop of files and folders on the Windows home screen. The Windows build now checks that the bundled drag-and-drop library loads.
+
 ## v1.53 — 2026-12-29
 
 - Removed the label beside the interface language selector to free space in the header.
