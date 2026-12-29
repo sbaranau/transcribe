@@ -493,12 +493,17 @@ class App:
 
     def enable_file_drop(self) -> None:
         try:
-            from tkinterdnd2 import DND_FILES, TkinterDnD
+            if sys.platform == "win32":
+                import windows_drop
 
-            TkinterDnD.require(self.root)
-            self.home_frame.drop_target_register(DND_FILES)
-            self.home_frame.dnd_bind("<<Drop>>", self.drop_files)
-        except (ImportError, RuntimeError, tk.TclError) as error:
+                windows_drop.register(self.root, self.accept_dropped_paths)
+            else:
+                from tkinterdnd2 import DND_FILES, TkinterDnD
+
+                TkinterDnD.require(self.root)
+                self.home_frame.drop_target_register(DND_FILES)
+                self.home_frame.dnd_bind("<<Drop>>", self.drop_files)
+        except (ImportError, OSError, RuntimeError, tk.TclError) as error:
             print(f"File drop unavailable: {error}", flush=True)
             return
         self.file_card_description.configure(text=t("home.file_drop_text"))
@@ -513,12 +518,12 @@ class App:
         if not files:
             return "refuse_drop"
 
-        def open_dropped_files():
-            if self.screen == "home":
-                self.open_dropped_files(files)
-
-        self.root.after_idle(open_dropped_files)
+        self.root.after_idle(self.accept_dropped_paths, files)
         return "copy"
+
+    def accept_dropped_paths(self, paths) -> None:
+        if self.screen == "home" and not self.processing:
+            self.open_dropped_files(paths)
 
     def open_dropped_files(self, paths) -> None:
         if not any(os.path.isdir(path) for path in paths):

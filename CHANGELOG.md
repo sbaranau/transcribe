@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.55 — 2026-12-29
+
+- Windows now accepts file and folder drops from Explorer through the native Win32 API. The Windows build checks that the handler registers successfully.
+
 ## v1.54 — 2026-12-29
 
 - Enabled drag and drop of files and folders on the Windows home screen. The Windows build now checks that the bundled drag-and-drop library loads.
