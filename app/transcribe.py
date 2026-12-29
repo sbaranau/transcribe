@@ -1103,8 +1103,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n[{number}/{len(pending)}] {path}", flush=True)
         if path.lower().endswith(".txt"):
             args.detected_language = None
-            if not after_transcript(path, args):
-                failures += 1
+            ok = after_transcript(path, args)
+            failures += not ok
+            print(f"Queue result: {int(ok)}", flush=True)
             continue
         txt_path = None
         args.detected_language = None
@@ -1121,10 +1122,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"FAILED: {cpu_error}", file=sys.stderr, flush=True)
             else:
                 print(f"FAILED: {error}", file=sys.stderr, flush=True)
-        if txt_path is None:
-            failures += 1
-        elif not after_transcript(txt_path, args):
-            failures += 1
+        ok = txt_path is not None and after_transcript(txt_path, args)
+        failures += not ok
+        print(f"Queue result: {int(ok)}", flush=True)
 
     return 1 if failures else 0
 

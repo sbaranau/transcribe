@@ -132,10 +132,16 @@ def apply(root, font: str) -> SimpleNamespace:
     style.configure("RecordingStop.TButton", font=(font, 9, "bold"), padding=(5, 2))
     # As high as a Big.Accent.TButton, for secondary actions beside it.
     style.configure("Tall.TButton", font=(font, 10), padding=(8, 4))
-    style.configure("HistoryTrash.Toolbutton", font=(ICON_FONT or font, 13), padding=(4, 2))
+    style.configure("HistoryTrash.Toolbutton", font=(ICON_FONT or font, 11), padding=(3, 0))
     style.configure("Accent.TButton", font=(font, 10, "bold"))
     style.configure("Big.Accent.TButton", font=(font, 10, "bold"), padding=(9, 4))
     style.configure("Huge.Accent.TButton", font=(font, 12, "bold"), padding=(11, 5))
+    style.configure("Home.TButton", font=(font, 10, "bold"), padding=(9, 5))
+    style.configure("Home.Accent.TButton", font=(font, 10, "bold"), padding=(9, 5))
+    style.configure("Setup.TLabel", font=(font, 9))
+    style.configure("Setup.Note.TLabel", font=(font, 8))
+    style.configure("Setup.TCheckbutton", font=(font, 9), padding=(3, 1))
+    style.configure("Setup.TButton", font=(font, 9), padding=(6, 2))
     title_bar(root)
     return C
 

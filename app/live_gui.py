@@ -214,14 +214,6 @@ class App:
         recording, the timer; the state of the work in its own line below it."""
         band = self.header_band = tk.Frame(self.root, background=C.header_bg, padx=8, pady=5)
         band.pack(fill="x")
-        self.header_icon_label = None
-        try:
-            self.header_icon = tk.PhotoImage(file=os.path.join(ICONS, "live.png")).subsample(6)
-            self.recording_icon = self.header_icon.subsample(2)
-            self.header_icon_label = tk.Label(band, image=self.header_icon, background=C.header_bg)
-            self.header_icon_label.pack(side="left", padx=(0, 14))
-        except tk.TclError:
-            pass  # no picture is no reason not to start
         title_box = tk.Frame(band, background=C.header_bg)
         title_box.pack(side="left")
         self.header_title = tk.Label(title_box, text=t("win.title"), font=(FONT, 14, "bold"),
@@ -269,12 +261,9 @@ class App:
     def build_setup(self) -> ttk.Frame:
         setup = ttk.Frame(self.root)
         start_actions = ttk.Frame(setup)
-        start_actions.pack(fill="x", pady=(0, 3))
+        start_actions.pack(fill="x", pady=(0, 5))
         frame = ttk.LabelFrame(setup, padding=(5, 2, 5, 3))
         frame.pack(fill="x")
-        style = ttk.Style(frame)
-        for control in ("TLabel", "TCheckbutton", "TButton", "Note.TLabel"):
-            style.configure(f"Setup.{control}", font=(FONT, 8))
         frame.configure(labelwidget=heading(frame, "settings", t("win.before")))
         frame.columnconfigure(0, minsize=165)
         frame.columnconfigure(1, weight=1)
@@ -440,9 +429,9 @@ class App:
         self.model_progress = ttk.Progressbar(frame, mode="indeterminate", length=200)
         self.video_on = tk.BooleanVar(value=remembered.get("video") == "1")
         video_supported = screen_video.supported()
-        self.start_button = ttk.Button(start_actions, style="Accent.TButton",
+        self.start_button = ttk.Button(start_actions, style="Home.Accent.TButton",
                                        command=self.start, state="disabled")
-        self.start_button.pack(side="left", ipadx=10)
+        self.start_button.pack(side="left")
 
         def refresh_start_label() -> None:
             key = "win.start_video" if video_supported and self.video_on.get() else "win.start"
@@ -457,7 +446,8 @@ class App:
                         variable=self.live_transcription, command=self.refresh_recording_mode).pack(
             before=frame, anchor="w", pady=(0, 2))
         self.model_note = ttk.Label(frame, style="Setup.TLabel", wraplength=660)
-        self.record_now_button = ttk.Button(start_actions, text=t("win.record_now"), command=self.start_without_transcription)
+        self.record_now_button = ttk.Button(start_actions, text=t("win.record_now"), style="Home.TButton",
+                                            command=self.start_without_transcription)
         self.retry_model_button = ttk.Button(frame, style="Setup.TButton", text=t("win.retry_model"), command=self.start_model_loading)
         self.live_setup_options = frame.grid_slaves(row=1) + frame.grid_slaves(row=4)
         return setup
@@ -465,42 +455,42 @@ class App:
     # --- home screen ------------------------------------------------------------------------------
 
     def build_home(self) -> ttk.Frame:
-        """Two equal ways in, so neither hides behind the other: a meeting now, or a recording
-        made earlier. Below them the last results, to find a transcript again."""
         frame = ttk.Frame(self.root, padding=(6, 4, 6, 4))
         cards = ttk.Frame(frame)
         cards.pack(fill="x")
         cards.columnconfigure((0, 1), weight=1, uniform="card")
         self.home_images = []
         specs = [("live", "home.live_title", "home.live_text", "home.live_button",
-                  ("#e32636", "#c51f30"), self.show_live_setup),
+                  "Home.Accent.TButton", self.show_live_setup),
                  ("transcribe", "home.file_title", "home.file_text", "home.file_button",
-                  ("#1f6fc5", "#195ba3"), lambda: self.open_files(self.ask_files()))]
-        for column, (icon, title, text, button, colours, command) in enumerate(specs):
+                  "Home.Accent.TButton", lambda: self.open_files(self.ask_files()))]
+        for column, (icon, title, text, button, button_style, command) in enumerate(specs):
             card = tk.Frame(cards, background=C.surface, highlightbackground=C.border,
                             highlightthickness=1, padx=8, pady=7)
             card.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if column == 0 else (6, 0))
+            title_row = tk.Frame(card, background=C.surface)
+            title_row.pack(fill="x")
             try:
-                image = tk.PhotoImage(file=os.path.join(ICONS, icon + ".png")).subsample(4)
+                image = tk.PhotoImage(file=os.path.join(ICONS, icon + ".png")).subsample(6)
                 self.home_images.append(image)
-                tile = tk.Frame(card, background=C.card_icon_bg, padx=7, pady=7)
-                tile.pack(pady=(4, 10))
+                tile = tk.Frame(title_row, background=C.card_icon_bg, padx=4, pady=4)
+                tile.pack(side="left", padx=(0, 7))
                 tk.Label(tile, image=image, background=C.card_icon_bg).pack()
             except tk.TclError:
                 pass  # no picture is no reason not to start
-            tk.Label(card, text=t(title), font=(FONT, 12, "bold"), background=C.surface,
-                     foreground=C.text).pack()
+            tk.Label(title_row, text=t(title), font=(FONT, 11, "bold"), background=C.surface,
+                     foreground=C.text).pack(side="left")
             # Three lines in both cards, so their buttons stay level in every language.
             description = tk.Label(card, text=t(text), font=(FONT, 9), background=C.surface,
-                                   foreground=GREY, wraplength=280, justify="center", height=3, anchor="n")
-            description.pack(pady=(4, 7))
+                                   foreground=GREY, wraplength=280, justify="left", height=3, anchor="nw")
+            description.pack(fill="x", pady=(4, 5))
             if icon == "transcribe":
                 self.file_card_description = description
-            primary_label(card, t(button), colours, command, size=13).pack(fill="x")
+            ttk.Button(card, text=t(button), style=button_style, command=command).pack(fill="x")
         ttk.Label(frame, text=f"Live Transcription {updates.current_version()}  ·  {theme.COPYRIGHT}",
                   style="Note.TLabel").pack(side="bottom", anchor="w", pady=(7, 0))
-        self.recent_frame = ttk.Frame(frame)
-        self.recent_frame.pack(fill="x", pady=(7, 0), padx=(0, 0))
+        self.recent_frame = ttk.LabelFrame(frame, padding=(5, 3))
+        self.recent_frame.configure(labelwidget=heading(self.recent_frame, "history", t("home.recent"), size=9))
         return frame
 
     def enable_file_drop(self) -> None:
@@ -537,8 +527,6 @@ class App:
             self.open_files(paths)
             return
         title = t("queue.title")
-        if not messagebox.askyesno(title, t("queue.confirm"), parent=self.root):
-            return
         candidates = []
         for path in paths:
             if not os.path.isdir(path):
@@ -557,71 +545,43 @@ class App:
             messagebox.showinfo(title, t("queue.empty"), parent=self.root)
             return
 
-        dialog = tk.Toplevel(self.root)
-        dialog.title(title)
-        dialog.transient(self.root)
-        body = ttk.Frame(dialog, padding=8)
-        body.pack(fill="both", expand=True)
-        listing = tk.Listbox(body, width=65, height=12, selectmode="extended")
-        scrollbar = ttk.Scrollbar(body, orient="vertical", command=listing.yview)
-        listing.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
-        listing.pack(fill="both", expand=True)
-        for path in files:
-            listing.insert("end", os.path.basename(path))
-
-        def remove_selected():
-            for index in reversed(listing.curselection()):
-                del files[index]
-                listing.delete(index)
-            accept.configure(state="normal" if files else "disabled")
-
-        def confirm():
-            if files:
-                dialog.destroy()
-                self.open_files(files)
-
-        buttons = ttk.Frame(dialog, padding=(8, 0, 8, 8))
-        buttons.pack(fill="x")
-        ttk.Button(buttons, text=t("queue.remove"), command=remove_selected).pack(side="left")
-        accept = ttk.Button(buttons, text="OK", command=confirm)
-        accept.pack(side="right")
-        dialog.bind("<Escape>", lambda _event: dialog.destroy())
-        dialog.grab_set()
-        listing.focus_set()
+        self.open_files(files)
 
     def refresh_recent(self) -> None:
+        label = self.recent_frame.cget("labelwidget")
         for child in self.recent_frame.winfo_children():
-            child.destroy()
+            if str(child) != str(label):
+                child.destroy()
         items = load_recent()
         if not items:
+            self.recent_frame.pack_forget()
             return
-        heading(self.recent_frame, "history", t("home.recent"), size=9, foreground=C.muted).pack(
-            anchor="w", pady=(0, 6))
+        self.recent_frame.pack(fill="x", pady=(7, 0))
         for item in items:
-            row = tk.Frame(self.recent_frame, background=C.bg, padx=6, pady=4, cursor="hand2")
+            row = tk.Frame(self.recent_frame, background=C.bg, padx=4, pady=1, cursor="hand2")
             row.pack(fill="x")
+            row.columnconfigure(1, weight=1)
             symbol = theme.glyph("page" if item.get("kind") != "live" else "transcript")
             parts = []
             if symbol:
                 parts.append(tk.Label(row, text=symbol, font=(theme.ICON_FONT, 11), background=C.bg,
                                       foreground=C.muted))
-                parts[-1].pack(side="left", padx=(0, 8))
+                parts[-1].grid(row=0, column=0, padx=(0, 6))
             name = tk.Label(row, text=item["name"], font=(FONT, 9), foreground=C.link,
-                            background=C.bg, takefocus=True)
-            name.pack(side="left")
+                            background=C.bg, takefocus=True, width=1, anchor="w")
+            name.grid(row=0, column=1, sticky="ew")
             ttk.Button(row, text=theme.glyph("trash") or "🗑", width=3, style="HistoryTrash.Toolbutton",
-                       command=lambda entry=item: self.remove_recent(entry)).pack(side="right", padx=(8, 0))
+                       command=lambda entry=item: self.remove_recent(entry)).grid(row=0, column=3, padx=(4, 0))
             kind = t("home.kind_live") if item.get("kind") == "live" else t("home.kind_file")
             details = tk.Label(row, text=f"{kind} · {item.get('date', '')}", font=(FONT, 9),
                                foreground=C.muted, background=C.bg)
-            details.pack(side="right")
+            details.grid(row=0, column=2, padx=(5, 0))
             widgets = [row, name, details] + parts
 
             def hover(_event, widgets=widgets, name=name, on=True):
                 for widget in widgets:
                     widget.configure(background=C.neutral_bg if on else C.bg)
-                name.configure(font=(FONT, 10, "underline") if on else (FONT, 10))
+                name.configure(font=(FONT, 9, "underline") if on else (FONT, 9))
             for widget in widgets:
                 widget.bind("<Button-1>", lambda _event, entry=item: self.open_recent(entry))
                 widget.bind("<Enter>", hover)
@@ -670,12 +630,14 @@ class App:
         for widget in (self.back_bar, self.setup_frame, self.text_frame):
             widget.pack_forget()
         self.status.configure(text="")
+        self.page_row.pack_forget()
         self.refresh_recent()
         self.home_frame.pack(fill="both", expand=True)
 
     def show_live_setup(self) -> None:
         self.screen = "live"
         self.home_frame.pack_forget()
+        self.page_row.pack(fill="x", after=self.header_band)
         self.back_bar.pack(side="left")
         self.setup_frame.pack(fill="x", padx=8, pady=(0, 4))
         self.refresh_recording_mode()
@@ -1362,9 +1324,6 @@ class App:
         self.header_band.configure(padx=8, pady=4)
         self.header_title.configure(font=(FONT, 12, "bold"))
         self.header_subtitle.pack_forget()
-        if self.header_icon_label is not None:
-            self.header_icon_label.configure(image=self.recording_icon)
-            self.header_icon_label.pack_configure(padx=(0, 6))
         self.timer.configure(font=(FONT, 12, "bold"))
         self.page_row.configure(padding=(8, 3, 8, 2))
         self.status.configure(padx=6, pady=1)
@@ -1790,11 +1749,9 @@ class App:
         self.header_band.configure(padx=8, pady=5)
         self.header_title.configure(font=(FONT, 14, "bold"))
         self.header_subtitle.pack(anchor="w", pady=(1, 0))
-        if self.header_icon_label is not None:
-            self.header_icon_label.configure(image=self.header_icon)
-            self.header_icon_label.pack_configure(padx=(0, 14))
         self.timer.configure(font=(FONT, 15, "bold"))
         self.page_row.configure(padding=(8, 4, 8, 1))
+        self.page_row.pack(fill="x", after=self.header_band)
         self.status.configure(padx=10, pady=3)
         self.home_frame.pack_forget()
         self.back_bar.pack_forget()
@@ -1854,12 +1811,9 @@ class App:
         if file_mode:
             line = ttk.Frame(frame)
             line.grid(row=0, column=0, columnspan=3, sticky="ew")
-            shown = ([self.history_item["name"]] if self.history_item is not None
-                     else [os.path.basename(path) for path in self.files[:5]])
-            if len(self.files) > 5:
-                shown.append(f"… (+{len(self.files) - 5})")
-            ttk.Label(line, text="\n".join(shown), font=(FONT, 10, "bold"), wraplength=600,
-                      justify="left").pack(side="left", anchor="w")
+            self.file_heading = ttk.Label(line, font=(FONT, 10, "bold"), wraplength=480, justify="left")
+            self.file_heading.pack(side="left", anchor="w")
+            self.update_file_heading()
             self.change_files_button = ttk.Button(
                 line, text=t("win.change_files"), command=lambda: self.open_files(self.ask_files()))
             self.change_files_button.pack(side="right", anchor="n")
@@ -2036,10 +1990,75 @@ class App:
         frame.columnconfigure(2, weight=1)  # the results panel spans the whole width
         self.done_panel = tk.Frame(frame, background=C.success_bg, highlightbackground=C.success_border,
                                    highlightthickness=1, padx=14, pady=12)
+        self.queue_finished = False
+        self.queue_rows = {}
+        self.queue_current = None
+        self.queue_panel = ttk.Frame(frame)
+        self.queue_list = ttk.Treeview(self.queue_panel, columns=("status",), show="tree", height=4)
+        self.queue_list.column("#0", width=360)
+        self.queue_list.column("status", width=155, stretch=False)
+        scroll = ttk.Scrollbar(self.queue_panel, orient="vertical", command=self.queue_list.yview)
+        self.queue_list.configure(yscrollcommand=scroll.set)
+        self.queue_list.grid(row=0, column=0, sticky="ew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.queue_panel.columnconfigure(0, weight=1)
+        self.queue_remove = ttk.Button(self.queue_panel, text=t("queue.remove"), command=self.remove_queue_files)
+        self.queue_list.bind("<<TreeviewSelect>>", self.refresh_queue_remove)
+        self.queue_retry = ttk.Button(self.queue_panel, text=t("queue.retry"), command=self.retry_queue_file)
+        if len(self.files or []) > 1:
+            self.queue_panel.grid(row=18, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         self.steps = []
         self.refresh_export()
         self.search_ai()
         self.fit_height(compact=True)
+
+    def update_file_heading(self) -> None:
+        if self.history_item is not None:
+            title = self.history_item["name"]
+        elif len(self.files) == 1:
+            title = os.path.basename(self.files[0])
+        else:
+            title = t("queue.title")
+        self.file_heading.configure(text=title)
+
+    def refresh_queue_remove(self, _event=None) -> None:
+        removable = not self.processing and not self.queue_finished and (
+            0 < len(self.queue_list.selection()) < len(self.files or []))
+        self.queue_remove.configure(state="normal" if removable else "disabled")
+
+    def remove_queue_files(self) -> None:
+        selected = set(self.queue_list.selection())
+        remaining = [path for path in self.files if self.queue_rows.get(path) not in selected]
+        if self.processing or self.queue_finished or not remaining:
+            return
+        self.files = remaining
+        self.folder = os.path.dirname(self.files[0])
+        if all(path.lower().endswith(".txt") for path in self.files):
+            self.redo.set(False)
+        self.update_file_heading()
+        self.refresh_after()
+
+    def queue_inputs(self) -> list[str]:
+        text_actions = self.check.get() or self.translate.get() or self.summary.get()
+        return [path for path in (self.files or []) if (
+            text_actions if path.lower().endswith(".txt") else self.redo.get() or text_actions)]
+
+    def reset_queue(self, inputs) -> None:
+        self.queue_list.delete(*self.queue_list.get_children())
+        self.queue_retry.grid_remove()
+        self.queue_current = None
+        self.queue_rows = {
+            path: self.queue_list.insert("", "end", text=os.path.basename(path),
+                                         values=(t("queue.waiting" if path in inputs else "queue.no_action"),))
+            for path in (self.files or []) if self.queue_panel.winfo_manager()
+        }
+
+    def retry_queue_file(self) -> None:
+        selected = self.queue_list.selection()
+        for path, row in self.queue_rows.items():
+            if row in selected and self.queue_list.item(row, "values") == (t("queue.failed"),):
+                self.open_files([path])
+                return
 
     def search_ai(self) -> None:
         """Looks for installed and logged-in AIs in the background (also "Search again")."""
@@ -2092,6 +2111,16 @@ class App:
         ) if enabled)
         key = "win.run_" + "_".join(actions) if actions else "win.run"
         self.run_button.configure(text=t(key))
+        if self.files is not None and not self.queue_finished:
+            inputs = self.queue_inputs()
+            self.reset_queue(inputs)
+            if self.queue_panel.winfo_manager():
+                self.queue_remove.grid(row=1, column=0, sticky="w")
+                self.refresh_queue_remove()
+            if not source_missing:
+                self.status.configure(text=t("queue.count", ready=len(inputs), skipped=len(self.files) - len(inputs)),
+                                      foreground=GREY)
+                self.run_button.configure(state="normal" if inputs else "disabled")
         self.summary_box.configure(state="normal" if ai_ready else "disabled")
         for box, visible in ((self.check_box, advanced), (self.check_translation_box, advanced),
                              (self.summary_row, advanced or self.summary.get())):
@@ -2202,14 +2231,11 @@ class App:
         if self.history_item is not None and (not self.history_source_valid or not os.path.isfile(self.files[0])):
             messagebox.showwarning(t("win.title"), t("home.source_missing"), parent=self.root)
             return
-        inputs = self.files
-        if inputs and not (self.check.get() or self.summary.get() or self.translate.get()):
-            media = [path for path in inputs if not path.lower().endswith(".txt")]
-            if len(media) != len(inputs):
-                messagebox.showinfo(t("queue.title"), t("queue.text_options"), parent=self.root)
-                if not media:
-                    return
-                inputs = media
+        inputs = self.queue_inputs() if self.files is not None else None
+        if self.files is not None and len(inputs) < len(self.files):
+            messagebox.showinfo(t("queue.title"), t("queue.text_options"), parent=self.root)
+            if not inputs:
+                return
         if not (self.redo.get() or self.summary.get() or self.translate.get()):
             messagebox.showinfo(t("win.nothing_to_do_title"), t("win.nothing_to_do"))
             return
@@ -2263,6 +2289,12 @@ class App:
         # Read here: Tk variables are not to be read from the thread that follows the processing.
         self.delete_after = self.delete_sound.get()
         self.save_ui_settings(self.chosen_processing(), section="after")
+        self.reset_queue(inputs or [])
+        for path, row in self.queue_rows.items():
+            if path not in inputs:
+                self.queue_list.set(row, "status", t("queue.skipped"))
+        self.queue_remove.grid_remove()
+        self.queue_finished = False
         self.build_steps()
         self.log_text.configure(state="normal")
         self.log_text.delete("1.0", "end")
@@ -2364,6 +2396,8 @@ class App:
             return
         if state == "active" and step["state"] in ("done", "failed", "skipped"):
             return  # e.g. "Waiting for the voice separation" after it already finished
+        if state == "active" and self.queue_current and key in ("transcribe", "translate", "summary"):
+            self.queue_list.set(self.queue_current, "status", step["name"].cget("text"))
         step["state"] = state
         symbol, colour, bold = self.step_mark(state)
         step["mark"].configure(text=symbol, foreground=colour)
@@ -2390,6 +2424,11 @@ class App:
         """Moves the steps on from one line of the processing log."""
         import re
         text = line.strip()
+        if text in ("Queue result: 0", "Queue result: 1"):
+            if self.queue_current:
+                self.queue_list.set(self.queue_current, "status", t("queue.done" if text.endswith("1") else "queue.failed"))
+                self.queue_current = None
+            return
         number = re.match(r"\[(\d+)/(\d+)\] (.+)", text)
         if number or (len(self.files or []) > 1 and text in self.files):
             # The next recording (or transcript) of several: its steps start again.
@@ -2397,13 +2436,17 @@ class App:
             self.processing_progress.start(12)
             self.reset_steps()
             path = number.group(3) if number else text
+            self.queue_current = self.queue_rows.get(path)
+            if self.queue_current:
+                self.queue_list.set(self.queue_current, "status", t("queue.active"))
+                self.queue_list.see(self.queue_current)
             index = self.files.index(path) + 1 if path in (self.files or []) else int(number.group(1))
             self.step_file.configure(text=t("step.file", n=index, total=len(self.files or [path]),
                                             name=os.path.basename(path)))
             if self.files and len(self.files) > 1:
                 self.step_file.pack(anchor="w", before=self.steps_box)
             if self.steps:
-                if number:
+                if not path.lower().endswith(".txt"):
                     self.set_step(self.steps[0]["key"], "active")
                 else:  # a transcript is not transcribed again
                     self.set_step("transcribe", "skipped")
@@ -2504,7 +2547,7 @@ class App:
             # The locked options are folded away, so the steps get the room; only the file line
             # (row 0), the buttons (14) and the progress (16) stay.
             self.done_panel.grid_remove()
-            self.fold_options(True, keep=(0, 14, 16))
+            self.fold_options(True, keep=(0, 14, 16, 18))
             self.processing_panel.grid(row=16, column=0, columnspan=3, sticky="ew", pady=(12, 2))
             self.processing_progress.configure(mode="indeterminate")
             self.processing_progress.start(12)
@@ -2582,6 +2625,11 @@ class App:
             folders = list(dict.fromkeys(os.path.dirname(self.file_base(path)) for path in self.files))
         else:
             folders = [os.path.dirname(self.session.wav_path)]
+        self.queue_finished = True
+        if self.queue_current:
+            self.queue_list.set(self.queue_current, "status", t("queue.stopped" if self.cancelled else "queue.failed"))
+        if any(self.queue_list.set(row, "status") == t("queue.failed") for row in self.queue_rows.values()):
+            self.queue_retry.grid(row=1, column=0, sticky="w")
         self.processing = None
         self.lock_after(False)
         if self.cancelled:
@@ -2708,7 +2756,7 @@ class App:
             details = ttk.Button(line, text=t("win.details_show"), style="Toolbutton", command=self.toggle_details)
             details.pack(side="left")
             self.details_buttons = [self.details_buttons[0], details]
-        self.fold_options(True, keep=(0,))
+        self.fold_options(True, keep=(0, 18))
         panel.grid(row=17, column=0, columnspan=3, sticky="ew", pady=(6, 2))
         self.toggle_details(failed)
         self.fit_height(compact=True)

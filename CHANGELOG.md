@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.52 — 2026-12-29
+
+- Compact home and recording setup screens, consistent home buttons, and a framed history list.
+- Dropping a folder on macOS opens shared processing settings with an editable file queue.
+- Preview how many files will be processed or skipped. Follow each file's progress and retry a failed file individually.
+
 ## v1.51 — 2026-12-28
 
 - Drop a folder on the macOS home screen to review a queue of supported video, audio and text files. Remove any entries before applying shared settings and processing the rest in order.
