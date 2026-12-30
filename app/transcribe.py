@@ -996,6 +996,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", default=None, help="output folder (default: a subfolder named after each input, next to it)")
     parser.add_argument("--model", default=DEFAULT_MODEL,
                         help="model folder or Whisper model name (default: bundled large-v3-turbo)")
+    parser.add_argument("--live-engine", choices=["auto", "whisper"], default="auto",
+                        help="live text: auto = TinyASR where available, else Whisper")
     parser.add_argument("--cpu", action="store_true", help="force CPU even if a GPU is available")
     parser.add_argument("--terms", action="append", default=[], metavar="FILE",
                         help="extra terms file, one term per line; can be given several times "

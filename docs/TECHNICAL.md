@@ -9,8 +9,17 @@ idea, task and date.
 - **Transcript**: runs locally with Whisper (`faster-whisper`, model `large-v3-turbo`) on the
   NVIDIA GPU, or on the CPU if no GPU is available. Nothing leaves the machine. A 3-hour
   recording takes about 10 minutes on the GPU.
-- **Live on Apple Silicon**: macOS 14 and later use MLX Whisper for drafts and live final
-  fragments with the default model. The first live launch downloads its 1.6 GB checkpoint.
+- **Live on macOS**: with one meeting language (English, German, Russian, French, Polish)
+  [TinyASR](https://github.com/dkaraush/tinyasr) recognizes each stream on the CPU as it comes in;
+  the live text is final sentence by sentence and Whisper is not loaded. Measured on an M2 with one
+  synthetic 31 s Russian call in real time (one run): final text 0.9-3.4 s after the end of a
+  phrase against 2.6-17 s with MLX Whisper, 0.4 against 1.7 GB of memory, 30% against 25% of one
+  CPU core (Whisper also uses the GPU). English names inside Russian speech come out worse
+  ("Кибернитс" for Kubernetes), and `terms.txt` helps less than with Whisper; the full processing
+  afterwards still uses Whisper. `--live-engine whisper` turns TinyASR off. The library is built by
+  `macos/build-tinyasr.sh` (needs Rust); without it Whisper is used.
+- **Live with Whisper on Apple Silicon**: several languages, `--live-engine whisper`, or no TinyASR:
+  macOS 14 and later use MLX Whisper for drafts and live final fragments with the default model. The first live launch downloads its 1.6 GB checkpoint.
   Custom models, multilingual mode with automatic language switching, and `--cpu` use
   CTranslate2. Full processing of the recording uses the file transcription pipeline.
 - **Speakers** (optional): voice separation with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
@@ -126,7 +135,7 @@ number is known), `--ask`, `--check`, `--summary`, `--translate en|de|ru`,
 On macOS, run `macos/setup.command`. It installs a private Python 3.12, the pinned packages and
 the models under `app/`, just like the other installers. Afterwards, double-click
 `macos/Transcribe recording.command` and drop a recording into its Terminal window, or use
-`macos/Live transcription.command`. Live mode uses MLX Whisper on Apple Silicon with macOS 14
+`macos/Live transcription.command`. Live mode uses TinyASR, or MLX Whisper on Apple Silicon with macOS 14
 or later, and file transcription uses the CPU. A required translation model is
 downloaded as soon as both the meeting language and translation language are selected, before the
 recording can start.
@@ -455,6 +464,7 @@ The top level holds only the shortcuts and the guides; the scripts are in `windo
 | `app\screenshots.py` | screenshots during the live mode and the transcript as Markdown with them |
 | `app\screen_video.py`, `macos/screen-recorder/` | macOS: the screen video during the live mode (a ScreenCaptureKit helper in Swift, built by setup and the release) and the sound added to it after Stop |
 | `app\translation_checker.py`, `app\translation_check_prompt.md` | the AI check of a translation; the instructions it gets |
+| `app\live_tiny.py`, `macos/build-tinyasr.sh` | macOS: live text with TinyASR; builds its library from a pinned commit |
 | `app\icons\` | `transcribe`, `live`, `setup` as `.ico` (Windows) and `.png` (window icon); `make_icons.py` draws them |
 | `app\requirements.txt` | pinned packages (`av` must stay below 15 for faster-whisper 1.2.1) |
 | `app\ai.local.ini`, `app\ui.local.ini` | where the summary AI was found, if a path was entered; the interface language, the live window's last meeting language and microphone (not in git) |

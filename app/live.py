@@ -14,6 +14,9 @@ No video is recorded. The microphone (what you say) and the sound of the chosen 
   computer sound), and the final text to <folder>/meeting.live.txt, in time order.
 
 Between pieces, the unfinished phrase of each stream is transcribed quickly as a draft.
+
+With TinyASR (live_tiny.py, macOS, one meeting language) nothing is cut or transcribed twice: each
+stream is recognized as it comes in, sentence by sentence, and Whisper is not loaded.
 LiveSession is the engine; live_gui.py is the window (the default of live-transcribe.cmd), and
 run() below is a plain console front end (--live --console).
 """
@@ -87,6 +90,10 @@ LIVE_EMBED_SECONDS = 0.8  # shorter phrases keep the voice of the phrase before
 # tried: 81/75/95% against 82/73/93% of the speech time right, but fewer voices found and parts
 # without a voice, so phrases are labelled whole (0 = not cut).
 LIVE_SPLIT_PAUSE = 0
+# Streaming recognizer: with no open words, a stream's text is taken as complete up to this long ago
+# (its first words show about 0.7 s after they are said).
+STREAMING_LAG_SECONDS = 2.0
+VOICE_AUDIO_SECONDS = 40.0  # sound kept to tell the voice of a sentence; the longest one is 20 s
 
 
 def documents_folder() -> str:
@@ -263,6 +270,11 @@ class Stream:
         self.done_until = 0.0  # the final text of this stream is complete up to here
         self.draft_end = 0.0
         self.shown_draft_start = None
+        # Used with a streaming recognizer only:
+        self.recognizer = None
+        self.recent, self.recent_start = np.zeros(0, np.float32), 0.0  # sound for the voices
+        self.heard = 0.0  # seconds given to the recognizer
+        self.open_text = self.shown_draft = ""
 
 
 class LiveSession:
@@ -299,6 +311,10 @@ class LiveSession:
             streams = tuple(key for key, present in (
                 ("mic", microphone is not None), ("computer", any(s.loopback for s in self.sources))) if present)
         self.streams = {key: Stream(key) for key in streams}
+        self.streaming = getattr(model, "streaming", False)
+        if self.streaming:
+            for stream in self.streams.values():
+                stream.recognizer = model.open(self.language, hotwords)
         # The stream whose voices are told apart: the other side in a call, or everyone when only
         # one stream is recorded (a meeting in a room).
         self.voice_stream = "computer" if "computer" in self.streams else next(iter(self.streams), None)
@@ -348,7 +364,8 @@ class LiveSession:
         if self.model is not None:
             self.txt_file = open(self.txt_path, "w", encoding="utf-8")
             self.paragraphs = tool.ParagraphWriter(self.txt_file)
-            self.worker = threading.Thread(target=self.work_loop, daemon=True)
+            self.worker = threading.Thread(
+                target=self.stream_loop if self.streaming else self.work_loop, daemon=True)
             self.worker.start()
 
     def start(self) -> None:
@@ -374,7 +391,7 @@ class LiveSession:
         self.wav.close()
         if self.model is None:
             return
-        for stream in self.streams.values():
+        for stream in () if self.streaming else self.streams.values():
             with self.lock:
                 rest = np.concatenate(stream.pending) if stream.pending else np.zeros(0, np.float32)
                 start, stream.pending = stream.pending_start, []
@@ -463,6 +480,9 @@ class LiveSession:
             self.on_mic_silent(silent)
 
     def add_sound(self, stream: Stream, block: np.ndarray) -> None:
+        if self.streaming:
+            self.pieces.put((stream, block))
+            return
         with self.lock:
             stream.pending.append(block)
             pending_seconds = sum(len(b) for b in stream.pending) / RATE
@@ -515,6 +535,88 @@ class LiveSession:
                 stream.shown_draft_start = None
                 self.on_draft(self.label(key), "")
             self.write_ready()
+
+    def stream_loop(self) -> None:
+        """The worker with a streaming recognizer: every block goes to it once, as it comes in."""
+        while (piece := self.pieces.get()) is not None:
+            self.recognize(*piece)
+        for stream in self.streams.values():
+            self.recognize(stream, None)
+
+    def recognize(self, stream: Stream, block: np.ndarray | None) -> None:
+        """Gives a block to the stream's recognizer (None: the end of the sound) and takes its text."""
+        if stream.recognizer is None:
+            return
+        try:
+            if block is None:
+                events = stream.recognizer.finish()
+            else:
+                events = stream.recognizer.push(block)
+                stream.heard += len(block) / RATE
+                if stream.key == self.voice_stream and self.voices is not None:
+                    stream.recent = np.concatenate((stream.recent, block))
+                    extra = len(stream.recent) - int(VOICE_AUDIO_SECONDS * RATE)
+                    if extra > 0:
+                        stream.recent = stream.recent[extra:]
+                        stream.recent_start += extra / RATE
+            for event in events:
+                if event["type"] == "commit" and event["words"]:
+                    self.add_sentence(stream, event["words"])
+                elif event["type"] == "partial":
+                    unfinished = event["open"] + event["tail"]
+                    stream.open_text = " ".join(word["text"] for word in unfinished)
+                    stream.shown_draft_start = unfinished[0]["start"] if unfinished else None
+        except Exception as error:  # the recording and the other stream go on
+            self.on_info(f"Live text of {stream.key} stopped at {tool.format_clock(stream.heard)}: {error}")
+            block = None
+        if block is None:
+            stream.recognizer.close()
+            stream.recognizer, stream.open_text = None, ""
+            stream.done_until = float("inf")
+        else:
+            complete = stream.heard - STREAMING_LAG_SECONDS
+            if stream.shown_draft_start is not None:
+                complete = min(complete, stream.shown_draft_start)
+            stream.done_until = max(stream.done_until, complete)
+        self.write_ready()
+        self.show_drafts()
+
+    def add_sentence(self, stream: Stream, spoken: list[dict]) -> None:
+        start, end = spoken[0]["start"], spoken[-1]["end"]
+        text = " ".join(word["text"] for word in spoken)
+        voice = None
+        if self.voices is not None and stream.key == self.voice_stream:
+            first = max(0, int((start - stream.recent_start) * RATE))
+            last = max(0, int((end - stream.recent_start) * RATE))
+            try:
+                voice = self.voices.voice_of(stream.recent[first:last])
+            except Exception:
+                voice = self.voices.previous
+        self.waiting.append((start, end, stream.key, text, voice))
+        if stream.key == "computer":
+            self.recent_computer.append((start, end, words(text)))
+        stream.done_until = max(stream.done_until, end)
+
+    def first_open(self, stream: Stream) -> float:
+        """Where the text of the stream that is not written yet begins."""
+        starts = [start for start, _, key, _, _ in self.waiting if key == stream.key]
+        if stream.shown_draft_start is not None:
+            starts.append(stream.shown_draft_start)
+        return min(starts, default=stream.heard)
+
+    def show_drafts(self) -> None:
+        """Open words, after finished sentences that still wait for the other stream."""
+        if self.on_draft is None:
+            return
+        for stream in self.streams.values():
+            parts = [text for _, _, key, text, _ in self.waiting if key == stream.key]
+            draft = " ".join(part for part in (*parts, stream.open_text) if part)
+            if draft and stream.key == "mic" and "computer" in self.streams:
+                draft = self.remove_echo(self.first_open(stream), stream.heard, draft,
+                                         self.streams["computer"].open_text) or ""
+            if draft != stream.shown_draft:
+                stream.shown_draft = draft
+                self.on_draft(self.label(stream.key), draft)
 
     def make_draft(self) -> None:
         """Drafts the other side if it has new sound, else the stream with the most new sound."""
@@ -592,20 +694,29 @@ class LiveSession:
                 if key == "computer":
                     self.recent_computer.append((start, end, words(part_text)))
 
-    def remove_echo(self, start: float, end: float, text: str) -> str | None:
+    def remove_echo(self, start: float, end: float, text: str, unfinished: str = "") -> str | None:
         """Takes out of a microphone phrase the words the computer played at the same time
         (heard from loudspeakers). Whisper may join echo and your own words into one phrase, so
-        only matching runs are removed; your own runs of 3+ words stay. None: all of it was echo."""
+        only matching runs are removed; your own runs of 3+ words stay. unfinished: words of the computer that are not final yet.
+        None: all of it was echo."""
         found = list(re.finditer(r"\w+", text))
         mine = [m.group().casefold() for m in found]
         heard = [w for s, e, ws in self.recent_computer if s <= end + 2.0 and e >= start - 2.0 for w in ws]
+        heard += words(unfinished)
         if not mine or not heard:
             return text
         matcher = difflib.SequenceMatcher(None, mine, heard, autojunk=False)
         echoed = set()
-        for block in matcher.get_matching_blocks():
-            if block.size >= ECHO_MIN_RUN:  # single common words ("the", "you") are not echo
-                echoed.update(range(block.a, block.a + block.size))
+        runs = []  # [first, end) in mine and the end in heard
+        for a, b, size in matcher.get_matching_blocks():
+            # One word heard differently on the two sides does not end an echo.
+            if runs and size and a - runs[-1][1] == 1 and b - runs[-1][2] == 1:
+                runs[-1][1:] = [a + size, b + size]
+            elif size:
+                runs.append([a, a + size, b + size])
+        for first, last, _ in runs:
+            if last - first >= ECHO_MIN_RUN:  # single common words ("the", "you") are not echo
+                echoed.update(range(first, last))
         if len(echoed) < ECHO_MIN_RUN:
             return text
         kept, run = [], []
@@ -646,6 +757,37 @@ class LiveSession:
 
 # --- shared helpers for the front ends ------------------------------------------------------------
 
+def engine_for(args, language: str | None) -> str:
+    """What the live text of this language is recognized with: a TinyASR language pack, or
+    "whisper" (several languages, a language to be detected, another model, no TinyASR library)."""
+    from live_tiny import pack_for
+
+    if args.live_engine == "whisper" or args.model != tool.DEFAULT_MODEL:
+        return "whisper"
+    return pack_for(language) or "whisper"
+
+
+def load_model(args, language: str | None, report, on_progress=None):
+    """(model, hotwords) for a live session in this language."""
+    engine = engine_for(args, language)
+    if engine != "whisper":
+        from live_tiny import LiveTiny
+
+        try:
+            model = LiveTiny(engine, report, on_progress=on_progress)
+        except Exception as error:
+            report(f"TinyASR could not start ({error}). Using Whisper.")
+            if on_progress is not None:
+                on_progress("loading")
+        else:
+            hotwords = None
+            if not args.no_terms:
+                terms, _ = tool.load_terms(args.terms + tool.DEFAULT_TERMS_FILES)
+                hotwords = ", ".join(terms) or None
+            return model, hotwords
+    return load_whisper(args, report, on_progress)
+
+
 def load_whisper(args, report, on_progress=None):
     def load_cpu():
         return tool.load_model(args.model, "cpu")
@@ -680,10 +822,11 @@ def load_whisper(args, report, on_progress=None):
     return model, hotwords
 
 
-def release_whisper(model) -> None:
+def release_model(model) -> None:
     from live_mlx import LiveMLX
+    from live_tiny import LiveTiny
 
-    if isinstance(model, LiveMLX):
+    if isinstance(model, (LiveMLX, LiveTiny)):
         model.close()
 
 
@@ -711,7 +854,7 @@ def run_console(args) -> int:
                           t("live.detect"), tool.number_in(1, len(choices)))
         args.language = choices[choice - 1][0] if choice else None
     folder = args.out_dir or new_folder()
-    model, hotwords = load_whisper(args, report)
+    model, hotwords = load_model(args, args.language, report)
     _, microphone, speakers = list_devices()
     session = LiveSession(
         model, folder, args.language, hotwords, microphone, speakers,
@@ -741,7 +884,7 @@ def run_console(args) -> int:
     if filtered:
         report(filtered)
     wav_path, txt_path = session.wav_path, session.txt_path
-    release_whisper(model)
+    release_model(model)
     del session, model
     gc.collect()
     return after_meeting(args, wav_path, txt_path)

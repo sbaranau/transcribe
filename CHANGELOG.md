@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.56 — 2026-12-30
+
+- macOS: live text in English, German, Russian, French and Polish is recognized by TinyASR as it is spoken. Sentences become final within a few seconds, and Whisper is no longer loaded during the meeting. Meetings in several languages and the full processing afterwards still use Whisper. `--live-engine whisper` restores the previous behaviour.
+- The macOS application no longer contains PyTorch, which it did not use: the download is about 325 MB instead of 555 MB.
+- An echo of the other side is removed from your text even when one of its words was recognized differently.
+
 ## v1.55 — 2026-12-29
 
 - Windows now accepts file and folder drops from Explorer through the native Win32 API. The Windows build checks that the handler registers successfully.

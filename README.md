@@ -4,12 +4,12 @@ Private, local meeting transcription for Windows and macOS. Recordings and live 
 become a readable transcript with speakers and timestamps, optionally translated, checked and
 summarized.
 
-**Current release: v1.55** — single-file installers for Windows and macOS, while the full source
+**Current release: v1.56** — single-file installers for Windows and macOS, while the full source
 remains available for developers. See the
 [changelog](CHANGELOG.md).
 
-**[Download for Windows](https://github.com/sbaranau/transcribe/releases/download/v1.55/Live-Transcription-Windows-x64-v1.55-Setup.exe)** ·
-**[Download for macOS (Apple Silicon)](https://github.com/sbaranau/transcribe/releases/download/v1.55/Live-Transcription-macOS-Apple-Silicon-v1.55.dmg)** ·
+**[Download for Windows](https://github.com/sbaranau/transcribe/releases/download/v1.56/Live-Transcription-Windows-x64-v1.56-Setup.exe)** ·
+**[Download for macOS (Apple Silicon)](https://github.com/sbaranau/transcribe/releases/download/v1.56/Live-Transcription-macOS-Apple-Silicon-v1.56.dmg)** ·
 [All releases](https://github.com/sbaranau/transcribe/releases/latest) ·
 [User guide in Russian](ИНСТРУКЦИЯ.md)
 
@@ -22,7 +22,8 @@ remains available for developers. See the
 - **Transcribes calls while they happen** (Teams, Zoom, ...): your microphone and the computer's
   sound, without recording video. Your words are labelled "You", the other side is told apart by
   voice. A draft of each phrase shows after 2–3 seconds; the final text follows in 20–30 second
-  pieces, nearly as accurate as transcribing the recording afterwards.
+  pieces, nearly as accurate as transcribing the recording afterwards. On macOS, with one meeting
+  language, TinyASR writes the final text sentence by sentence within a few seconds instead.
 - **Tells speakers apart** by voice ("Speaker 1", "Speaker 2", ...); on public test meetings (AMI,
   4 people) 98% of the words went to the right person when the number of speakers was given.
 - **Tells you when you are addressed** during a call: give the names you are called by, and
@@ -57,7 +58,7 @@ work under allow. Tell the participants that a meeting is transcribed.
 ### Windows 10/11
 
 For a regular installation, download the single
-**[Live-Transcription-Windows-x64-v1.55-Setup.exe](https://github.com/sbaranau/transcribe/releases/download/v1.55/Live-Transcription-Windows-x64-v1.55-Setup.exe)**
+**[Live-Transcription-Windows-x64-v1.56-Setup.exe](https://github.com/sbaranau/transcribe/releases/download/v1.56/Live-Transcription-Windows-x64-v1.56-Setup.exe)**
 file (about 80 MB) and run it. It installs only for the current user, needs no administrator
 rights, and adds **Live Transcription** and **Transcribe a recording** to the Start menu. The
 installer optionally creates a desktop shortcut and an Explorer **Send to** entry.
@@ -98,7 +99,7 @@ models, CUDA libraries and preferences are intentionally kept for later installa
 ### macOS
 
 For a regular installation, download
-**[Live-Transcription-macOS-Apple-Silicon-v1.55.dmg](https://github.com/sbaranau/transcribe/releases/download/v1.55/Live-Transcription-macOS-Apple-Silicon-v1.55.dmg)**.
+**[Live-Transcription-macOS-Apple-Silicon-v1.56.dmg](https://github.com/sbaranau/transcribe/releases/download/v1.56/Live-Transcription-macOS-Apple-Silicon-v1.56.dmg)**.
 Open that one file and
 drag **Live Transcription** to **Applications**. On first start it downloads the speech models
 (about 1.7 GB) into Application Support. Models, translations and preferences remain there when

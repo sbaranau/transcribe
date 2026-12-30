@@ -40,7 +40,7 @@ echo "[2/3] Virtual environment and packages"
 uv venv "$APP/venv" --python "$PY" --clear
 REQUIREMENTS=(-r "$APP/requirements.txt")
 if [ "$(uname -m)" = "arm64" ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
-    REQUIREMENTS+=(-r "$APP/requirements-macos-mlx.txt")
+    REQUIREMENTS+=(-r "$APP/requirements-macos-mlx.txt" --override "$APP/overrides-macos-mlx.txt")
 fi
 uv pip install --python "$APP/venv/bin/python" --only-binary ':all:' "${REQUIREMENTS[@]}"
 "$APP/venv/bin/python" -c 'import tkinter' || {
@@ -49,6 +49,11 @@ uv pip install --python "$APP/venv/bin/python" --only-binary ':all:' "${REQUIREM
 }
 # Screen video in the live mode (macOS 15+); without the Command Line Tools it is just not offered.
 "$APP/venv/bin/python" "$APP/screen_video.py" --build || true
+
+# The live recognizer; without Rust (cargo) the live text is made by Whisper instead.
+if [ "$(uname -m)" = "arm64" ]; then
+    "$MACOS/build-tinyasr.sh" "$APP/bin" || echo "TinyASR was not built; live text will use Whisper."
+fi
 
 echo "[3/3] Speech models (about 1.7 GB)"
 "$APP/venv/bin/python" "$APP/download_models.py"

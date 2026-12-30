@@ -28,6 +28,8 @@ rsync -a --delete \
 mkdir -p "$RESOURCES/app/bin"
 /usr/bin/swiftc -O -swift-version 5 -target arm64-apple-macos15.0 \
     "$MACOS/screen-recorder/main.swift" -o "$RESOURCES/app/bin/screen-recorder"
+# The live recognizer (app/live_tiny.py).
+"$MACOS/build-tinyasr.sh" "$RESOURCES/app/bin"
 cp "$ROOT/VERSION" "$ROOT/LICENSE" "$RESOURCES/"
 
 command -v uv >/dev/null 2>&1 || {
@@ -41,7 +43,12 @@ uv venv --relocatable "$RESOURCES/venv" --python "$PY"
 VENV_PY="$RESOURCES/venv/bin/python"
 MACOSX_DEPLOYMENT_TARGET=14.0 uv pip install --python "$VENV_PY" --only-binary ':all:' \
     --python-platform aarch64-apple-darwin \
-    -r "$ROOT/app/requirements.txt" -r "$ROOT/app/requirements-macos-mlx.txt"
+    -r "$ROOT/app/requirements.txt" -r "$ROOT/app/requirements-macos-mlx.txt" \
+    --override "$ROOT/app/overrides-macos-mlx.txt"
+if [ -d "$("$VENV_PY" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/torch" ]; then
+    echo "PyTorch was bundled; see app/overrides-macos-mlx.txt." >&2
+    exit 1
+fi
 "$VENV_PY" -c 'import tkinter, faster_whisper, sherpa_onnx, soundcard, onnxruntime, tokenizers, mlx_whisper'
 # uv keeps convenience links to the build path. Absolute links are not allowed in a signed app
 # bundle and would also break after the user drags it to Applications.
@@ -55,13 +62,14 @@ ln -s "../../python/$PY_DISTRIBUTION/bin/python3.12" "$RESOURCES/venv/bin/python
 /usr/libexec/PlistBuddy -c "Delete :TranscribeProjectRoot" "$APP/Contents/Info.plist" 2>/dev/null || true
 
 SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:--}"
-# A program among the resources is not signed by --deep; it is signed first, on its own.
-HELPER="$RESOURCES/app/bin/screen-recorder"
-if [ "$SIGN_IDENTITY" = "-" ]; then
-    /usr/bin/codesign --force --sign - "$HELPER"
-else
-    /usr/bin/codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$HELPER"
-fi
+# Programs and libraries among the resources are not signed by --deep; they are signed first.
+for HELPER in "$RESOURCES/app/bin/screen-recorder" "$RESOURCES/app/bin/libtinyasr.dylib"; do
+    if [ "$SIGN_IDENTITY" = "-" ]; then
+        /usr/bin/codesign --force --sign - "$HELPER"
+    else
+        /usr/bin/codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$HELPER"
+    fi
+done
 if [ "$SIGN_IDENTITY" = "-" ]; then
     /usr/bin/codesign --force --deep --sign - "$APP"
 else

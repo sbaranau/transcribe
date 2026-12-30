@@ -1,0 +1,4 @@
+# mlx-whisper lists PyTorch as a requirement, but uses it only to convert OpenAI checkpoints, which
+# this application does not do. The marker is never true, so PyTorch (about 620 MB with its own
+# requirements) is not installed. Passed to uv with --override.
+torch; sys_platform == "never"

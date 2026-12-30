@@ -73,10 +73,10 @@ FILE_EXTENSIONS = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv", ".mp3", ".wa
 
 class App:
     def __init__(self, root: tk.Tk, args, loaded=None):
-        """loaded: (model, hotwords) kept from the window this one replaces."""
+        """loaded: (model, hotwords, engine) kept from the window this one replaces."""
         self.root, self.args = root, args
         # False closes the application; True starts a fresh recording screen and reloads the
-        # model; (model, hotwords) rebuilds the window while keeping an already loaded model.
+        # model; (model, hotwords, engine) rebuilds the window while keeping an already loaded model.
         self.restart = False
         self.processing = None  # the child process of the full processing while it runs
         self.result_playback = playback.Playback()
@@ -108,6 +108,7 @@ class App:
         self.history_item = None
         self.history_source_valid = True
         self.model_loading = False
+        self.model_engine = None  # what the model was loaded for (live.engine_for)
         self.model_error = False
         self.model_stage = ("loading", 0, 0)
         self.pending_update = None
@@ -151,7 +152,9 @@ class App:
         start_screen = getattr(args, "start_screen", "home")
         args.start_screen = "home"
         if loaded:
-            self.events.put(("model", (*loaded, "")))
+            # Set at once: the screen shown below would otherwise start loading a second copy.
+            self.model, self.hotwords, self.model_engine = loaded
+            self.events.put(("model", (self.model, self.hotwords, "")))
         elif args.files:
             # Started to transcribe recordings (shortcut, Send to): the processing loads its own
             # model, so none is loaded here. Only once: a later window of this process opens
@@ -278,7 +281,7 @@ class App:
         wanted = self.args.language or remembered.get("language") or None
         default = next((i for i, (code, _) in enumerate(self.languages) if code == wanted), 0)
         self.language.current(default)
-        self.language.bind("<<ComboboxSelected>>", self.prepare_translation)
+        self.language.bind("<<ComboboxSelected>>", self.on_language_chosen)
         self.language.grid(row=0, column=1, sticky="w", pady=1)
 
         # Translation while it happens: none, or into one of the interface languages.
@@ -693,7 +696,7 @@ class App:
         self.folder = history["folder"] if history and os.path.isdir(history["folder"]) else os.path.dirname(files[0])
         # The processing runs in its own process with its own model; two copies would not fit
         # on many graphics cards.
-        live.release_whisper(self.model)
+        live.release_model(self.model)
         self.model = self.hotwords = None
         gc.collect()
         if self.after_frame is not None:  # "Other files…": the panel is built again for them
@@ -809,8 +812,24 @@ class App:
         self.model_error = False
         self.model_loading = True
         self.model_stage = ("loading", 0, 0)
-        threading.Thread(target=self.load_model, daemon=True).start()
+        language = self.languages[self.language.current()][0]
+        self.model_engine = live.engine_for(self.args, language)
+        threading.Thread(target=self.load_model, args=(language,), daemon=True).start()
         self.refresh_start_button()
+
+    def on_language_chosen(self, _event=None) -> None:
+        self.match_model_to_language()
+        self.prepare_translation()
+
+    def match_model_to_language(self) -> None:
+        """Loads another model when the chosen language needs one; a load under way ends first."""
+        if self.model_loading or not self.live_transcription.get():
+            return
+        if live.engine_for(self.args, self.languages[self.language.current()][0]) == self.model_engine:
+            return
+        live.release_model(self.model)
+        self.model = self.hotwords = None
+        self.start_model_loading()
 
     def start_without_transcription(self) -> None:
         self.live_transcription.set(False)
@@ -821,6 +840,7 @@ class App:
         enabled = self.live_transcription.get()
         if enabled and self.model is None and not self.model_loading:
             self.start_model_loading()
+        self.match_model_to_language()  # it may have been changed while the live text was off
         self.mention_toggle.configure(state="normal" if enabled else "disabled")
         self.refresh_mention()
         if not self.translation_loading:
@@ -1030,7 +1050,7 @@ class App:
         threading.Thread(target=shortcuts.rename_existing, daemon=True).start()
         # The rebuilt window opens the same screen and keeps a model already loaded.
         self.args.start_screen = "live" if self.screen == "live" else "home"
-        self.restart = (self.model, self.hotwords) if self.model is not None else True
+        self.restart = (self.model, self.hotwords, self.model_engine) if self.model is not None else True
         self.root.destroy()
 
     def new_recording(self) -> None:
@@ -1262,12 +1282,12 @@ class App:
 
     # --- model ------------------------------------------------------------------------------------
 
-    def load_model(self) -> None:
+    def load_model(self, language: str | None) -> None:
         # Its messages go to the console; redirecting stdout here would swallow everything the
         # other threads print meanwhile, since the redirect is process-wide.
         try:
-            model, hotwords = live.load_whisper(
-                self.args, lambda line: print(line, flush=True),
+            model, hotwords = live.load_model(
+                self.args, language, lambda line: print(line, flush=True),
                 on_progress=lambda stage, done=0, total=0: self.events.put(("model_progress", (stage, done, total))))
             self.events.put(("model", (model, hotwords, "")))
         except Exception as error:
@@ -1772,7 +1792,7 @@ class App:
         else:
             seconds = self.session.seconds
             self.status.configure(text=t("win.stopped", length=tool.format_clock(seconds)), foreground=GREEN)
-            live.release_whisper(self.model)
+            live.release_model(self.model)
             self.model = self.session.model = None
             folder = os.path.dirname(self.session.wav_path)
             add_recent("live", os.path.basename(folder), folder)
@@ -2919,12 +2939,13 @@ class App:
                 elif kind == "model":
                     self.model_loading = False
                     if self.files is not None:
-                        live.release_whisper(data[0])
+                        live.release_model(data[0])
                         continue  # a recording was chosen meanwhile; its processing loads its own
                     self.model, self.hotwords, note = data
                     self.refresh_start_button()
                     self.interface.configure(state="readonly")
                     if self.screen == "live":
+                        self.match_model_to_language()
                         self.prepare_translation()
                 elif kind == "model_failed":
                     self.model_loading = False
