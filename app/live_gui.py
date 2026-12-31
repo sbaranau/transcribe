@@ -1337,6 +1337,7 @@ class App:
                 on_draft=lambda label, text: self.events.put(("draft", (label, text))),
                 on_levels=self.set_levels,
                 on_mic_silent=lambda silent: self.events.put(("mic_silent", silent)),
+                on_no_sound=lambda name: self.events.put(("no_sound", name)),
                 on_info=lambda message: self.events.put(("info", message)))
             self.session.start()
         except Exception as error:
@@ -1714,12 +1715,13 @@ class App:
             self.root.update_idletasks()  # the text area takes its new height before scrolling
         self.after_insert(follow)
 
-    def show_mic_warning(self, silent: bool) -> None:
+    def show_mic_warning(self, silent: bool, message: str | None = None) -> None:
         follow = self.at_end()
         if silent:
             sources = self.session.sources if self.session else []
             recorded = next((s.device.name for s in sources if not s.loopback), "—")
-            self.mic_warning.configure(text=t("win.mic_warning") + "\n" + t("win.mic_recorded", name=recorded))
+            self.mic_warning.configure(
+                text=message or t("win.mic_warning") + "\n" + t("win.mic_recorded", name=recorded))
             self.mic_warning.grid(row=2, column=0, columnspan=3, sticky="we", pady=(4, 2))
         else:
             self.mic_warning.grid_remove()
@@ -2962,6 +2964,8 @@ class App:
                     self.set_draft(*data)
                 elif kind == "mic_silent":
                     self.show_mic_warning(data)
+                elif kind == "no_sound":
+                    self.show_mic_warning(True, t("win.no_sound", name=data))
                 elif kind == "info":
                     self.add_info(data)
                 elif kind == "stopped":

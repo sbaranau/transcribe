@@ -41,10 +41,12 @@ from ui_text import meeting_languages, t
 
 RATE = 16000
 BLOCK = RATE // 4  # 0.25 s per read
-# CoreAudio accepts an internal recorder block size only up to 512 frames. record(numframes=BLOCK)
-# still returns the same 0.25 s chunks used by the engine; this only changes SoundCard's device
-# buffer. WASAPI keeps the original block size.
-RECORDER_BLOCKSIZE = 512 if sys.platform == "darwin" else BLOCK
+# SoundCard's device buffer; record(numframes=BLOCK) returns the same 0.25 s chunks whatever it is.
+# CoreAudio limits it per device: 512 frames for the built-in microphone at 48 kHz, 480 for AirPods
+# at 24 kHz, so the first size the device accepts is used. WASAPI keeps the original block size.
+RECORDER_BLOCKSIZES = (512, 480, 256, 128, 64) if sys.platform == "darwin" else (BLOCK,)
+OPEN_SECONDS = 5.0  # how long start() waits for the leading device to open
+STALLED_SECONDS = 5  # no sound blocks at all for this long: the device is gone
 # Final pieces of 20-29 s, close to Whisper's 30 s window. Replaying recordings through this
 # engine and comparing with a full transcription of the same file (2026-11-12): 8-25 s pieces
 # agreed 42% (84 s Russian call) and 88.9% (17 min AMI meeting), 15-28 s 74% / 92.3%, 20-29 s
@@ -141,16 +143,28 @@ class Source(threading.Thread):
         self.blocks = queue.Queue()
         self.running = True
         self.failed = None
+        self.opened = threading.Event()  # recording, or failed to
+
+    def recorder(self):
+        """Opens the device with the largest buffer it accepts."""
+        for size in RECORDER_BLOCKSIZES:
+            try:
+                return self.device.recorder(samplerate=RATE, channels=1, blocksize=size)
+            except TypeError as error:  # SoundCard: "blocksize must be between ..."
+                refused = error
+        raise refused
 
     def run(self) -> None:
         warnings.simplefilter("ignore")  # soundcard warns about discontinuities in silence
         try:
-            with self.device.recorder(samplerate=RATE, channels=1,
-                                      blocksize=RECORDER_BLOCKSIZE) as recorder:
+            with self.recorder() as recorder:
+                self.opened.set()
                 while self.running:
                     self.blocks.put(recorder.record(numframes=BLOCK)[:, 0].astype(np.float32))
         except Exception as error:  # device unplugged or busy: the others go on
             self.failed = error
+        finally:
+            self.opened.set()
 
 
 class LevelProbe:
@@ -280,11 +294,12 @@ class Stream:
 class LiveSession:
     """Records and transcribes until stop(). Callbacks run in background threads:
     on_final(start, end, label or None, text), on_draft(label or None, text or ""),
-    on_levels(microphone, computer), on_mic_silent(bool), on_info(message)."""
+    on_levels(microphone, computer), on_mic_silent(bool), on_no_sound(device name),
+    on_info(message)."""
 
     def __init__(self, model, folder: str, language: str | None, hotwords: str | None,
                  microphone, speakers: list, on_final=None, on_draft=None, on_levels=None,
-                 on_info=None, on_mic_silent=None, streams: tuple[str, ...] | None = None):
+                 on_info=None, on_mic_silent=None, on_no_sound=None, streams: tuple[str, ...] | None = None):
         # A session without a model records audio without scheduling transcription.
         self.model, self.folder, self.hotwords = model, folder, hotwords
         self.multilingual = language == tool.MULTILINGUAL
@@ -293,6 +308,7 @@ class LiveSession:
         self.on_draft = on_draft
         self.on_levels = on_levels or (lambda microphone, computer: None)
         self.on_mic_silent = on_mic_silent or (lambda silent: None)
+        self.on_no_sound = on_no_sound or (lambda name: self.on_info(f"No sound comes from {name}"))
         self.on_info = on_info or (lambda message: None)
         self.wav_path = os.path.join(folder, "meeting.wav")
         self.txt_path = os.path.join(folder, "meeting.live.txt")
@@ -371,9 +387,16 @@ class LiveSession:
     def start(self) -> None:
         if not self.sources:
             raise RuntimeError("nothing to listen to")
-        self.open_outputs()
         for source in self.sources:
             source.start()
+        # A device that cannot be opened is reported now, not after a meeting without sound.
+        lead = self.sources[0]
+        lead.opened.wait(OPEN_SECONDS)
+        if lead.failed:
+            for source in self.sources:
+                source.running = False
+            raise RuntimeError(f"{lead.name}: {lead.failed}")
+        self.open_outputs()
         self.mixer = threading.Thread(target=self.mix_loop, daemon=True)
         self.mixer.start()
 
@@ -409,13 +432,21 @@ class LiveSession:
         pace, a block another device has not delivered yet is silence."""
         lead, others = self.sources[0], self.sources[1:]
         warned = set()
+        waited = 0
         while not self.stopping.is_set() or not lead.blocks.empty():
             try:
                 first = lead.blocks.get(timeout=1.0)
+                if waited >= STALLED_SECONDS:
+                    self.on_mic_silent(False)  # the sound is back: takes the warning away
+                waited = 0
             except queue.Empty:
                 if lead.failed:
                     self.on_info(f"{lead.name} stopped: {lead.failed}")
+                    self.on_no_sound(lead.device.name)
                     break
+                waited += 1
+                if waited == STALLED_SECONDS:
+                    self.on_no_sound(lead.device.name)
                 continue
             microphone = None if lead.loopback else first
             computer = first.copy() if lead.loopback else np.zeros_like(first)

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.57 — 2026-12-31
+
+- macOS: recording works with AirPods and other headsets whose microphone accepts only small audio buffers. Before, the window showed a running recording while no sound was recorded.
+- A microphone that cannot be opened is reported when you press Start. If its sound stops during the recording, the window shows a warning.
+
 ## v1.56 — 2026-12-30
 
 - macOS: live text in English, German, Russian, French and Polish is recognized by TinyASR as it is spoken. Sentences become final within a few seconds, and Whisper is no longer loaded during the meeting. Meetings in several languages and the full processing afterwards still use Whisper. `--live-engine whisper` restores the previous behaviour.
