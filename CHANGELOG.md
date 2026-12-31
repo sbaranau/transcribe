@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.59 — 2026-12-31
+
+- macOS: stopping a recording with screen video no longer fails with "I/O operation on closed file". A problem with the video no longer keeps the recording and its text from being finished.
+
 ## v1.58 — 2026-12-31
 
 - macOS: after an update the app asks for the microphone and screen permissions again by itself. Before, the entry of the previous version stayed in System Settings and had to be removed by hand.

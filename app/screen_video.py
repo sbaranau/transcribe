@@ -162,7 +162,10 @@ class ScreenRecorder:
         return self.process is not None and self.process.poll() is None and not self.stopping
 
     def stop(self) -> None:
-        """Asks the helper to finish the file; returns at once (wait() waits for it)."""
+        """Asks the helper to finish the file; returns at once (wait() waits for it). Asking again
+        does nothing: the helper's input is closed, and it may still be writing the file."""
+        if self.stopping:
+            return
         self.stopping = True
         self.capture_stop.set()
         if self.process and self.process.stdin and self.process.poll() is None:

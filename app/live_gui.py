@@ -3082,7 +3082,11 @@ class App:
     def finish_video(self) -> None:
         """Every piece of screen video with its sound (after Stop, or when the window closes)."""
         for recorder in self.videos:
-            screen_video.finish(recorder, self.session.wav_path, report=lambda line: print(line, flush=True))
+            try:
+                screen_video.finish(recorder, self.session.wav_path, report=lambda line: print(line, flush=True))
+            except Exception as error:  # the recording and its text are complete without the video
+                print(f"Screen video not finished ({recorder.path}): {error}", flush=True)
+                self.events.put(("video_failed", str(error)))
 
     def end_session(self) -> None:
         """Ends the application when Windows asks for it, without a question: a running
