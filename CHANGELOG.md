@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.60 — 2026-12-31
+
+- The confirmation for removing a result, and the app's other windows, open over the main window. Before, Windows could show them in the top left corner of the screen.
+
 ## v1.59 — 2026-12-31
 
 - macOS: stopping a recording with screen video no longer fails with "I/O operation on closed file". A problem with the video no longer keeps the recording and its text from being finished.

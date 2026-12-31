@@ -2796,8 +2796,8 @@ class App:
 
         window = tk.Toplevel(self.root)
         window.title(os.path.basename(path))
-        window.geometry("670x470")
         window.minsize(560, 280)
+        place_over(window, self.root, (670, 470))
         body = ttk.Frame(window, padding=5)
         body.pack(fill="both", expand=True)
         toolbar = ttk.Frame(body)
@@ -3133,6 +3133,7 @@ class AiSetupDialog:
         self.window.bind("<Escape>", lambda _event: self.close())
         self.page = None
         self.show_engine(engine) if engine else self.show_choice()
+        place_over(self.window, app.root)
         self.window.after(3000, self.watch)
 
     def new_page(self) -> ttk.Frame:
@@ -3358,6 +3359,28 @@ class AiSetupDialog:
         self.app.search_ai()  # an AI installed meanwhile is offered right away
 
 
+def place_over(window, root, size: tuple[int, int] | None = None) -> None:
+    """Shows a window centred over the main one. Without a position the system chooses one, on
+    Windows near the top left corner of the screen. size: for a window not sized by its content."""
+    window.withdraw()  # not seen at the system's position first
+    if root.state() == "iconic":  # a minimized window has no place on the screen
+        root.deiconify()
+    root.update_idletasks()
+    window.update_idletasks()
+    least = window.minsize()
+    width, height = size or (max(window.winfo_reqwidth(), least[0]), max(window.winfo_reqheight(), least[1]))
+    x = root.winfo_rootx() + (root.winfo_width() - width) // 2
+    y = max(root.winfo_rooty(), root.winfo_rooty() + (root.winfo_height() - height) // 3)
+    if os.name == "nt":  # inside all screens together; a screen on the left has negative positions
+        left, top = root.winfo_vrootx(), root.winfo_vrooty()
+        x = max(left, min(x, left + root.winfo_vrootwidth() - width))
+        y = max(top, min(y, top + root.winfo_vrootheight() - height - 60))
+    window.geometry((f"{width}x{height}" if size else "") + f"+{x}+{y}")
+    window.deiconify()
+    window.lift()
+    window.update_idletasks()
+
+
 def ask_yes_no(root, title: str, text: str, *, default: bool = True) -> bool:
     """A question with Yes and No in the interface language. The system's own dialog shows its
     buttons in the language of the system (macOS: in English, since the app has no translations
@@ -3389,11 +3412,7 @@ def ask_yes_no(root, title: str, text: str, *, default: bool = True) -> bool:
         return "break"
 
     window.bind("<Return>", confirm_from_keyboard)
-    window.update_idletasks()
-    # Centred over the main window.
-    x = root.winfo_rootx() + (root.winfo_width() - window.winfo_width()) // 2
-    y = root.winfo_rooty() + (root.winfo_height() - window.winfo_height()) // 3
-    window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+    place_over(window, root)
     (yes if default else no).focus_set()
     window.grab_set()
     root.wait_window(window)
@@ -3422,8 +3441,10 @@ def ask_recent_removal(root, name: str) -> str | None:
         button = ttk.Button(line, text=t(key), command=lambda value=choice: close(value))
         button.pack(side="left", padx=(0, 6))
         if choice is None:
-            button.focus_set()
+            keep = button
     window.bind("<Escape>", lambda _event: close())
+    place_over(window, root)
+    keep.focus_set()
     window.grab_set()
     root.wait_window(window)
     return answer

@@ -53,6 +53,10 @@ $env:PYTHONPATH = "$Packages;$(Join-Path $Root 'app')"
 & $Python -c "import tkinter as tk, windows_drop; root = tk.Tk(); windows_drop.register(root, lambda paths: None); root.destroy()"
 $env:PYTHONPATH = $OldPythonPath
 if ($LASTEXITCODE -ne 0) { throw "Packaged drag-and-drop check failed" }
+$env:PYTHONPATH = "$Packages;$(Join-Path $Root 'app')"
+& $Python (Join-Path $WindowsDir "check-dialogs.py")
+$env:PYTHONPATH = $OldPythonPath
+if ($LASTEXITCODE -ne 0) { throw "Packaged dialog position check failed" }
 
 $Iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $Iscc) {
