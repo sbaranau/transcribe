@@ -4,12 +4,12 @@ Private, local meeting transcription for Windows and macOS. Recordings and live 
 become a readable transcript with speakers and timestamps, optionally translated, checked and
 summarized.
 
-**Current release: v1.57** — single-file installers for Windows and macOS, while the full source
+**Current release: v1.58** — single-file installers for Windows and macOS, while the full source
 remains available for developers. See the
 [changelog](CHANGELOG.md).
 
-**[Download for Windows](https://github.com/sbaranau/transcribe/releases/download/v1.57/Live-Transcription-Windows-x64-v1.57-Setup.exe)** ·
-**[Download for macOS (Apple Silicon)](https://github.com/sbaranau/transcribe/releases/download/v1.57/Live-Transcription-macOS-Apple-Silicon-v1.57.dmg)** ·
+**[Download for Windows](https://github.com/sbaranau/transcribe/releases/download/v1.58/Live-Transcription-Windows-x64-v1.58-Setup.exe)** ·
+**[Download for macOS (Apple Silicon)](https://github.com/sbaranau/transcribe/releases/download/v1.58/Live-Transcription-macOS-Apple-Silicon-v1.58.dmg)** ·
 [All releases](https://github.com/sbaranau/transcribe/releases/latest) ·
 [User guide in Russian](ИНСТРУКЦИЯ.md)
 
@@ -58,7 +58,7 @@ work under allow. Tell the participants that a meeting is transcribed.
 ### Windows 10/11
 
 For a regular installation, download the single
-**[Live-Transcription-Windows-x64-v1.57-Setup.exe](https://github.com/sbaranau/transcribe/releases/download/v1.57/Live-Transcription-Windows-x64-v1.57-Setup.exe)**
+**[Live-Transcription-Windows-x64-v1.58-Setup.exe](https://github.com/sbaranau/transcribe/releases/download/v1.58/Live-Transcription-Windows-x64-v1.58-Setup.exe)**
 file (about 80 MB) and run it. It installs only for the current user, needs no administrator
 rights, and adds **Live Transcription** and **Transcribe a recording** to the Start menu. The
 installer optionally creates a desktop shortcut and an Explorer **Send to** entry.
@@ -99,7 +99,7 @@ models, CUDA libraries and preferences are intentionally kept for later installa
 ### macOS
 
 For a regular installation, download
-**[Live-Transcription-macOS-Apple-Silicon-v1.57.dmg](https://github.com/sbaranau/transcribe/releases/download/v1.57/Live-Transcription-macOS-Apple-Silicon-v1.57.dmg)**.
+**[Live-Transcription-macOS-Apple-Silicon-v1.58.dmg](https://github.com/sbaranau/transcribe/releases/download/v1.58/Live-Transcription-macOS-Apple-Silicon-v1.58.dmg)**.
 Open that one file and
 drag **Live Transcription** to **Applications**. On first start it downloads the speech models
 (about 1.7 GB) into Application Support. Models, translations and preferences remain there when
@@ -112,6 +112,9 @@ only when a newer version exists.
 > and choose **Open Anyway** for Live Transcription. After this one-time confirmation, the app
 > opens normally. The DMG includes the same instructions in English and Russian. See
 > [Apple's instructions](https://support.apple.com/en-us/102445).
+>
+> **After an update** macOS asks for the microphone (and, when used, screen recording) again,
+> because every build without an Apple certificate counts as a new program. Choose **Allow**.
 
 Developers who want the source checkout can use the repository installation instead:
 

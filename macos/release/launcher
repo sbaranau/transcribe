@@ -9,6 +9,25 @@ LOG="$LOG_DIR/Live Transcription.log"
 PY="$RESOURCES/venv/bin/python"
 
 mkdir -p "$DATA" "$LOG_DIR"
+
+# Without an Apple certificate every build has a new signature, and macOS ties the microphone and
+# screen permissions to it. After an update the old entry stays in System Settings, switched on but
+# useless, and macOS does not ask again. So the first start of a new build removes this app's own
+# entries, and macOS asks as on a new installation. A certificate's signature has no cdhash
+# requirement and keeps its permissions.
+reset_stale_permissions() {
+    local app="$HERE/../.." marker="$DATA/permissions.signature" signature service
+    signature="$(/usr/bin/codesign -d -r- "$app" 2>/dev/null | grep 'designated =>')" || return 0
+    case "$signature" in *cdhash*) ;; *) return 0;; esac
+    [ "$signature" != "$(cat "$marker" 2>/dev/null)" ] || return 0
+    # Written first: if it cannot be kept, nothing is reset, or macOS would ask at every start.
+    printf '%s\n' "$signature" > "$marker" || return 0
+    for service in Microphone ScreenCapture; do
+        /usr/bin/tccutil reset "$service" com.sbaranau.transcribe.live || true
+    done
+}
+reset_stale_permissions >>"$LOG" 2>&1 || true
+
 export TRANSCRIBE_DATA_DIR="$DATA"
 export TRANSCRIBE_CONFIG_DIR="$DATA"
 export TRANSCRIBE_VERSION_FILE="$RESOURCES/VERSION"

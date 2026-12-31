@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.58 — 2026-12-31
+
+- macOS: after an update the app asks for the microphone and screen permissions again by itself. Before, the entry of the previous version stayed in System Settings and had to be removed by hand.
+
 ## v1.57 — 2026-12-31
 
 - macOS: recording works with AirPods and other headsets whose microphone accepts only small audio buffers. Before, the window showed a running recording while no sound was recorded.
